@@ -1,0 +1,17 @@
+# 电脑模式（python -m gamepilot.app --pc）的设备配置：复制成 config/device.yaml 再改。
+# 手机 App 模式不用这个文件，用的是 config/device.phone.yaml（打包时自动放进去）。
+
+# 设备在无线调试里的名字：`adb devices -l` 里那串 adb-XXXXXXXX-xxxxxx（端口每次会变，这个名字不变）。
+guid: adb-XXXXXXXX-xxxxxx
+
+# 游戏包里的坐标都按这个尺寸写；实际屏幕不一样大时引擎自己换算。
+width: 2560
+height: 1600
+
+tap_jitter_px: 6        # 每次点击在目标点周围随机偏移的最大像素
+
+# 可选：`adb tcpip 5555` 之后的固定地址，设备自己关了无线调试也能连（设备重启后失效）。
+# fixed: ["192.0.2.10:5555"]
+
+# 可选：游戏开在后台另建的一块屏上（不占设备自己的屏幕、不出声）。不写就直接操控主屏。
+# virtual_display: {width: 1920, height: 1200, dpi: 300}

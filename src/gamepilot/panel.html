@@ -1,0 +1,2883 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>try { document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("gp-scheme") ?? "light dark"; } catch {}</script>
+<meta name="theme-color" content="#ffffff">
+<title>AutoLab</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<style>
+/* ======================================================================
+   干净简洁：中性暖灰底 + 墨色主按钮 + 一个鸢尾蓝强调色（选中、下一次、焦点）。
+   亮 / 暗：颜色全部用 light-dark()，跟随 <meta name="color-scheme">（默认跟系统，顶栏按钮可手动切换）。
+   视觉引导：要处理的（没做完、故障）最显眼 → 主操作（开始运行）→ 当前状态 → 其余信息退为次要灰。
+   ====================================================================== */
+:root {
+  color-scheme: light dark;
+  &:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+  &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+
+  --bg: light-dark(#e9e7e2, #0f1012);
+  --panel: light-dark(#ffffff, #17181b);
+  --sunk: light-dark(#f1efeb, #131416);
+  --hover: light-dark(#ebe9e4, #1f2024);
+  --line: light-dark(#d9d5cd, #26282c);
+  --line-strong: light-dark(#bdb8ae, #35373c);
+  --text: light-dark(#141413, #ececea);
+  --muted: light-dark(#55534e, #9c9da1);
+  --faint: light-dark(#8a8780, #66686d);
+  --accent: light-dark(#3540d0, #9ba3ff);
+  --accent-soft: light-dark(rgb(53 64 208 / .1), rgb(155 163 255 / .12));
+  --ink: light-dark(#141416, #efeeea);
+  --on-ink: light-dark(#ffffff, #141416);
+  --ok: light-dark(#16854a, #61c58e);
+  --warn: light-dark(#c27400, #e1b04e);
+  --bad: light-dark(#d4322a, #f08982);
+  --run: light-dark(#1d6ae5, #7fb4ff);
+  --fix: light-dark(#7b33e0, #c59df2);
+  --shadow: light-dark(0 1px 2px rgb(24 20 14 / .08), 0 1px 2px rgb(0 0 0 / .4));
+  --shadow-pop: light-dark(0 12px 32px -8px rgb(24 20 14 / .18), 0 16px 40px -8px rgb(0 0 0 / .6));
+  --font: "Segoe UI Variable Text", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --num: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  accent-color: var(--accent);
+  --ui: 1.2;                     /* 操作区（顶栏、左栏、状态、日志、对话框）整体放大倍数（用户 2026-12-01：操作界面和字要大）*/
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- 顶栏 ---------- */
+header, .view > .col, .actbar > .col, #nav, dialog { zoom: var(--ui); }
+@media (max-width: 1440px) { :root { --ui: 1.1; } }
+@media (max-width: 1260px) { :root { --ui: 1; } }
+header > * { flex: none; } header button { white-space: nowrap; }
+header .chips { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 18px;
+  border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.brand { display: flex; align-items: center; gap: 10px; margin-right: 4px; white-space: nowrap; }
+@media (max-width: 1120px) {   /* 初始小窗（约 MaaEnd 大小 1000×618）：顶栏收成一行，名字已在窗口标题栏 */
+  header { gap: 8px; padding: 8px 12px; }
+  header .brand h1, header .vsep { display: none; }
+  .chips { gap: 4px; } .chip { padding: 2px 8px 2px 6px; }
+}
+.brand svg, .brand .logo { flex: none; }
+h1 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: .01em; }
+.vsep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--line); }
+#clock { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; line-height: 1.25; }
+#clock strong { font: 600 15px/1.2 var(--num); }
+#clock span { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chips { display: flex; gap: 6px; margin-left: auto; font-size: 12.5px; }
+.chip { white-space: nowrap; color: var(--muted); padding: 3px 10px 3px 8px; border-radius: 999px; background: var(--sunk); border: 1px solid var(--line); }
+.chip::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--faint); margin-right: 6px; vertical-align: 1px; }
+.chip.on { color: var(--text); background: var(--panel); } .chip.on::before { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ok) 18%, transparent); }
+.chip.off { color: var(--bad); border-color: color-mix(in oklab, var(--bad) 30%, var(--line)); }
+.chip.off::before { background: var(--bad); }
+
+/* ---------- 按钮 ---------- */
+button {
+  font: inherit; font-size: 13.5px; padding: 7px 16px; border-radius: 8px; border: 1px solid var(--line-strong);
+  background: var(--panel); color: var(--text); cursor: pointer;
+  transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s;
+}
+button:hover:not(:disabled) { background: var(--hover); }
+button:active:not(:disabled) { translate: 0 1px; }
+button.primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); font-weight: 600; box-shadow: var(--shadow); }
+button.primary:hover:not(:disabled) { background: color-mix(in oklab, var(--ink) 86%, var(--bg)); }
+button.small { padding: 3px 10px; font-size: 12.5px; border-radius: 7px; }
+button.ghost { border-color: transparent; background: none; color: var(--muted); }
+button.ghost:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+button.icon { padding: 6px; width: 34px; height: 34px; display: grid; place-items: center; }
+button:disabled { opacity: .42; cursor: default; }
+#stop:not(:disabled) { color: var(--bad); border-color: color-mix(in oklab, var(--bad) 40%, var(--line-strong)); }
+#start { padding: 7px 20px; }
+/* 顶栏状态（2026-12-04 用户：定时模式下顶栏的「开始运行」多余，换成状态；开始按钮挪进「手动」页底部） */
+.hdr-state { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 999px;
+  background: var(--sunk); border-color: var(--line); color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.hdr-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.hdr-state.run { color: var(--text); background: var(--panel); border-color: var(--accent); }
+.hdr-state.run::before { background: var(--accent); animation: pulse .9s ease-in-out infinite alternate; }
+.hdr-state.wait::before { background: var(--ok); }
+.hdr-state.manual { color: var(--text); } .hdr-state.manual::before { background: var(--accent); }
+.hdr-state.bad { color: var(--bad); } .hdr-state.bad::before { background: var(--bad); }
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { translate: none; } }
+
+/* 亮暗切换：只显示「切到另一种」的那个图标，跟随实际生效的配色 */
+#theme .to-light { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) #theme .to-dark { display: none; }
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) #theme .to-light { display: inline; }
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) #theme .to-dark { display: none; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) #theme .to-light { display: inline; }
+
+/* ---------- 游戏切换器 ---------- */
+.game-btn { display: inline-flex; align-items: center; gap: 9px; padding: 6px 10px 6px 11px; font-weight: 600; min-width: 150px; }
+.game-btn[aria-expanded="true"] { background: var(--hover); border-color: var(--line-strong); }
+.game-btn .chev { margin-left: auto; color: var(--muted); transition: rotate .15s; }
+.game-btn[aria-expanded="true"] .chev { rotate: 180deg; }
+.gdot { flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--g, var(--faint));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08); }
+/* 没有 popover 的旧 WebView（Chromium < 114）：菜单平时藏起来，点按钮加 .open 显示 */
+.no-popover #game-menu:not(.open) { display: none; }
+.no-popover #game-menu.open { display: block; z-index: 50; opacity: 1; translate: 0 0; }
+#game-menu { position-area: block-end span-inline-end; position-try-fallbacks: flip-block, flip-inline; inset: auto; margin: 6px 0 0;
+  padding: 6px; min-width: 280px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: var(--shadow-pop); }
+#game-menu [focusgroup] { display: grid; gap: 2px; }
+#game-menu .gm-item { display: grid; grid-template-columns: 22px 1fr 16px; gap: 2px 12px; align-items: center; text-align: left;
+  border: 0; border-radius: 8px; padding: 9px 10px; background: none; }
+#game-menu .gm-item:hover:not(:disabled), #game-menu .gm-item:focus-visible { background: var(--hover); outline: none; }
+#game-menu .gm-item b { font-weight: 600; font-size: 13.5px; }
+#game-menu .gm-item small { grid-column: 2; font-size: 11.5px; color: var(--muted); }
+#game-menu .gm-item .ck { grid-row: 1 / span 2; grid-column: 3; color: var(--accent); visibility: hidden; }
+#game-menu .gm-item[aria-current="true"] .ck { visibility: visible; }
+#game-menu .gm-item .gdot, #game-menu .gm-item .gicon { grid-row: 1 / span 2; }
+.gicon { flex: none; width: 22px; height: 22px; border-radius: 6px; display: block; }
+#game-ico { display: contents; }
+#game-menu .gm-sep { height: 1px; background: var(--line); margin: 4px 4px; }
+#game-menu .gm-code { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 12.5px; }
+#game-menu .gm-code span { margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--sunk); border: 1px solid var(--line); }
+@media (prefers-reduced-motion: no-preference) {
+  #game-menu { opacity: 0; translate: 0 -4px; transition: opacity, translate, display, overlay; transition-duration: .12s; transition-behavior: allow-discrete; }
+  #game-menu:popover-open { opacity: 1; translate: 0 0; transition-duration: .1s; @starting-style { opacity: 0; translate: 0 -4px; } }
+}
+
+/* ---------- 主体：四个页面（用户 2026-12-11，学 MaaEnd：首页 / 任务 / 定时 / 设置），窄屏导航在底部，宽屏在左边 ---------- */
+main { min-height: 0; display: grid; background: var(--sunk); }
+.view { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+.view > .col { width: 100%; max-width: 820px; margin: 0 auto; padding: 14px 16px 24px; display: grid; gap: 12px; align-content: start; grid-auto-rows: max-content; }
+.view-head { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.view-head h2.vh { font-size: 18px; font-weight: 700; color: var(--text); letter-spacing: 0; margin: 0 auto 0 2px; }
+.view-head .icon-btn { display: inline-flex; align-items: center; gap: 6px; }
+#nav { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--panel); border-top: 1px solid var(--line); }
+#nav button { position: relative; display: grid; justify-items: center; gap: 2px; padding: 7px 4px 8px; border: 0; border-radius: 0; background: none; color: var(--muted); font-size: 12px; }
+#nav button svg { width: 22px; height: 22px; }
+#nav button:hover:not(:disabled) { background: var(--hover); }
+#nav button[aria-current="page"] { color: var(--accent); font-weight: 650; }
+#nav button .badge { position: absolute; top: 6px; left: calc(50% + 8px); width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel); }
+@media (min-width: 900px) {
+  body { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  header { grid-column: 1 / -1; }
+  main { grid-row: 2; grid-column: 2; }
+  #nav { grid-row: 2; grid-column: 1; grid-template-columns: none; grid-auto-rows: max-content; align-content: start; gap: 4px;
+    width: 84px; padding: 10px 8px; border-top: 0; border-right: 1px solid var(--line); }
+  #nav button { border-radius: 10px; padding: 10px 4px; }
+  #nav button[aria-current="page"] { background: var(--accent-soft); }
+}
+/* 任务页底栏：主按钮「开始 / 停止」+「快捷选项」，固定在页面底部（学 MaaEnd 的「开始任务」） */
+.actbar { position: sticky; bottom: 0; margin-top: auto; background: linear-gradient(to top, var(--sunk) 70%, transparent); z-index: 5; }
+.actbar > .col { width: 100%; max-width: 820px; margin: 0 auto; padding: 10px 16px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.go-btn { display: grid; justify-items: center; gap: 0; padding: 10px 16px; font-size: 16px; border-radius: 12px; min-height: 50px; }
+.go-btn small { font-size: 11.5px; font-weight: 500; opacity: .8; }
+.go-btn.stop { background: var(--bad); border-color: var(--bad); color: #fff; }
+.go-btn.stop:hover:not(:disabled) { background: color-mix(in oklab, var(--bad) 86%, #000); }
+.quick-wrap { position: relative; display: grid; }
+#quick-btn { border-radius: 12px; padding: 8px 14px; display: inline-flex; align-items: center; gap: 6px; }
+#quick { position: absolute; right: 0; bottom: calc(100% + 8px); min-width: 220px; padding: 6px; display: grid; gap: 2px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); z-index: 30; }
+#quick button { text-align: left; border: 0; border-radius: 8px; padding: 9px 12px; background: none; display: grid; gap: 1px; }
+#quick button small { font-size: 11.5px; color: var(--muted); }
+#quick button:hover:not(:disabled) { background: var(--hover); }
+#quick .q-sep { height: 1px; background: var(--line); margin: 3px 4px; }
+#quick .q-empty { padding: 9px 12px; font-size: 12.5px; color: var(--muted); }
+
+/* 历史完成情况 */
+#plan, #sched, #settings-body { display: grid; gap: 12px; align-content: start; grid-auto-rows: max-content; }
+#today { display: contents; }
+.sum { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: baseline; padding: 14px 14px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.sum strong { font: 600 28px/1 var(--num); white-space: nowrap; letter-spacing: -.01em; }
+.sum strong small { font: 500 13px var(--font); color: var(--muted); margin-left: 8px; letter-spacing: 0; }
+.sum > span { color: var(--muted); font-size: 12.5px; text-align: right; }
+.sum .meter, .sum > small { grid-column: 1 / -1; }
+.sum > small { font-size: 12px; }
+.sum > .sum-now { grid-column: 1 / -1; text-align: left; color: var(--run); font-size: 13px; line-height: 1.4;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sum > .sum-now[hidden] { display: none; }
+.meter { height: 7px; border-radius: 3px; background: var(--hover); overflow: hidden; display: flex; gap: 1px; }
+.meter i { display: block; height: 100%; background: var(--ok); }
+.meter i.bad { background: var(--bad); }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.week button { padding: 7px 2px 8px; display: grid; gap: 6px; justify-items: center; font-size: 11.5px; color: var(--muted); border-radius: 9px; border-color: var(--line); }
+.week button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 650;
+  box-shadow: 0 0 0 1px var(--accent) inset; }
+.week .cells { display: flex; gap: 3px; }
+.cell { width: 12px; height: 12px; border-radius: 3px; background: var(--line); display: inline-block; }
+.cell.ok { background: var(--ok); } .cell.bad { background: var(--bad); }
+.cell.todo { background: none; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--muted); margin-top: -2px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.slot { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
+.slot-head { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 14px; align-items: center; padding: 12px 14px 9px; }
+.slot-time { font: 600 21px/1.05 var(--num); grid-row: span 2; letter-spacing: -.01em; }
+.slot-time small { display: block; font: 500 11px var(--font); color: var(--muted); letter-spacing: 0; margin-top: 3px; }
+.slot-name { font-size: 12.5px; color: var(--muted); text-wrap: pretty; min-width: 0; }
+.slot-state { font-size: 12px; font-weight: 650; white-space: nowrap; justify-self: start; padding: 1px 9px; border-radius: 999px;
+  background: color-mix(in oklab, currentColor 12%, transparent); }
+.slot-frac { font-size: 12px; color: var(--muted); white-space: nowrap; text-align: right; }
+.slot .meter { margin: 0 14px 9px; height: 5px; }
+.st-ok { color: var(--ok); } .st-bad { color: var(--bad); } .st-todo { color: var(--muted); } .st-next { color: var(--accent); }
+.slot { --stripe: transparent; box-shadow: inset 4px 0 0 var(--stripe), var(--shadow); }
+.slot.ok { --stripe: var(--ok); } .slot.bad { --stripe: var(--bad); }
+.slot.bad { border-color: color-mix(in oklab, var(--bad) 40%, var(--line)); }
+.slot.next { border-color: var(--accent); --stripe: var(--accent); }
+.ptime { display: flex; align-items: center; gap: 4px; }
+.ptime input { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 6px;
+  padding: 0 2px; width: 5.2em; font-variant-numeric: tabular-nums; }
+.ptime input:hover { border-color: var(--line-strong); }
+.ptime input:focus-visible { border-color: var(--accent); outline: none; }
+.ptime input::-webkit-calendar-picker-indicator { opacity: .3; cursor: pointer; }
+.ptime input:hover::-webkit-calendar-picker-indicator { opacity: .7; }
+.ptime button { font-size: 12px; padding: 2px 8px; white-space: nowrap; }
+.plan-note { color: var(--muted); font-size: 12.5px; margin: 0; text-wrap: pretty; line-height: 1.6; }
+ul.segl > li > label.prow { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: center;
+  padding: 6px 14px; font-size: 13px; cursor: pointer; }
+ul.segl > li > label.prow:hover { background: var(--hover); }
+ul.segl > li > label.prow:has(input:disabled) { cursor: default; }
+label.prow.skip .nm { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+label.prow .res { font-size: 12px; white-space: nowrap; }
+ul.segl { list-style: none; margin: 0; padding: 2px 0 6px; border-top: 1px solid var(--line); }
+ul.segl > li > details > summary, ul.segl > li > .row { display: grid; grid-template-columns: 14px 1fr auto auto 10px; gap: 8px;
+  align-items: center; padding: 6px 14px; font-size: 13px; cursor: pointer; list-style: none; }
+ul.segl > li > .row { cursor: default; grid-template-columns: 14px 1fr auto 10px; }
+.segl .steps-n { color: var(--muted); }
+.slot-name { grid-column: 2 / -1; }
+ul.segl summary::-webkit-details-marker { display: none; }
+ul.segl summary:hover { background: var(--hover); }
+ul.segl summary::after { content: "›"; color: var(--faint); font-size: 14px; line-height: 1; transition: rotate .15s; }
+ul.segl details[open] > summary::after { rotate: 90deg; }
+.dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid currentColor; }
+.dot.k-ok, .dot.k-bad { background: currentColor; }
+.k-ok { color: var(--ok); } .k-bad { color: var(--bad); } .k-todo { color: var(--faint); }
+.segl .nm { min-width: 0; }
+.segl .nm small { display: block; font-size: 11.5px; color: var(--muted); }
+.segl .nm small.why { color: var(--bad); }
+.segl .nm small.tip, .seg-tip, .one-tip { color: var(--warn); font-weight: 600; }
+.seg-tip { margin-top: 0; }
+.one-tip { font-size: 12.5px; margin: 6px 0 0; text-wrap: pretty; }
+.segl .res { font-size: 12px; white-space: nowrap; }
+.segl ol { list-style: none; margin: 0; padding: 0 14px 8px 36px; display: grid; gap: 2px; font-size: 12.5px; }
+.segl ol li { display: grid; grid-template-columns: 12px 1fr; gap: 6px; }
+.segl ol li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid currentColor; margin-top: 7px; }
+.segl ol li.k-ok::before, .segl ol li.k-bad::before { background: currentColor; }
+.segl ol li span { color: var(--text); }
+.segl ol li em { display: block; font-style: normal; font-size: 11.5px; color: var(--muted); }
+.slot-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 2px 14px 12px; }
+details.runs { font-size: 12.5px; }
+details.runs summary { cursor: pointer; color: var(--muted); }
+details.runs table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+details.runs td { padding: 5px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+details.runs td:first-child { white-space: nowrap; }
+.today-empty { color: var(--muted); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { ul.segl summary::after { transition: none; } }
+.flow-head { padding: 12px 16px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+.flow-head .row { display: flex; align-items: center; gap: 8px; }
+.flow-head .row > span { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+h2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0; letter-spacing: .04em; }
+.slots { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.seg { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; box-shadow: var(--shadow); transition: border-color .2s; }
+.seg.running { border-color: var(--run); box-shadow: 0 0 0 1px var(--run) inset; }
+.seg.failed { border-color: color-mix(in oklab, var(--bad) 55%, var(--line)); }
+.seg-head { display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 12px; }
+.seg-head .nm { flex: 1; font-weight: 600; min-width: 0; }
+.seg-head .count { font-size: 12px; color: var(--muted); }
+.seg.unimpl .seg-head .nm { color: var(--muted); font-weight: 500; }
+.fold { border: 0; background: none; padding: 2px 6px; color: var(--faint); font-size: 14px; line-height: 1; }
+.fold::before { content: "›"; display: inline-block; transition: rotate .15s; }
+.fold[aria-expanded="true"]::before { rotate: 90deg; }
+.fold:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.seg-note { color: var(--muted); font-size: 12px; padding: 0 12px 8px 36px; margin-top: -4px; text-wrap: pretty; }
+.tag { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: color-mix(in oklab, currentColor 10%, transparent); white-space: nowrap; font-weight: 600; }
+.s-pending { color: var(--muted); } .s-off { color: var(--faint); }
+.s-running { color: var(--run); } .s-done { color: var(--ok); }
+.s-skipped { color: var(--warn); } .s-failed, .s-stopped { color: var(--bad); }
+ol.steps { list-style: none; margin: 0; padding: 0 12px 10px 36px; }
+ol.steps li { display: grid; grid-template-columns: 14px 1fr; gap: 8px; padding: 3px 0; font-size: 13px; }
+ol.steps li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; margin-top: 7px; border: 1.5px solid currentColor; }
+ol.steps li.s-done::before, ol.steps li.s-failed::before { background: currentColor; }
+ol.steps li.s-running::before { background: currentColor; @media (prefers-reduced-motion: no-preference) { animation: pulse 1s infinite alternate; } }
+ol.steps li span { color: var(--text); }
+ol.steps li.s-pending span, ol.steps li.s-off span { color: var(--muted); }
+ol.steps li em { display: block; font-style: normal; font-size: 12px; color: inherit; }
+.seg-detail { color: var(--bad); font-size: 12px; padding: 0 12px 10px 36px; }
+@keyframes pulse { from { opacity: 1; } to { opacity: .3; } }
+ol.steps li.s-running::before { animation-delay: var(--beat, 0s) !important; }
+@media (prefers-reduced-motion: reduce) { .fold::before { transition: none; } }
+
+/* ---------- 首页：状态、实时画面、记录 ---------- */
+#status { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px 14px;
+  padding: 14px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+#status strong { font-size: 17px; font-weight: 650; display: inline-flex; align-items: center; gap: 9px; }
+#status strong::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+#status strong.s-pending { color: var(--text); } #status strong.s-pending::before { background: var(--faint); }
+#status strong.s-running::before { box-shadow: 0 0 0 4px color-mix(in oklab, var(--run) 20%, transparent);
+  @media (prefers-reduced-motion: no-preference) { animation: pulse 1s infinite alternate; } }
+#st-msg { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#st-count { color: var(--muted); font-size: 12.5px; }
+.bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--hover); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--run); border-radius: 2px; transition: width .4s; }
+.bar.done i { background: var(--ok); } .bar.bad i { background: var(--bad); }
+#toast { font-size: 13px; padding: 9px 12px 9px 14px; border-radius: 10px; color: var(--text);
+  background: color-mix(in oklab, var(--bad) 8%, var(--panel)); border: 1px solid color-mix(in oklab, var(--bad) 35%, var(--line));
+  box-shadow: inset 3px 0 0 var(--bad); }
+#toast:empty { display: none; }
+/* 正在做（2026-12-10 用户：不让用户看到任何游戏画面）：原来放实时画面的地方，改成这一项的每一步 + 最新一行日志 */
+#doing { display: grid; gap: 6px; min-width: 0; padding: 12px 14px 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+#doing .dg-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+#doing .dg-head b { font-size: 15px; font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#doing .dg-head span { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+#doing ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+#doing li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 8px; font-size: 13px; line-height: 1.5; }
+#doing li::before { content: ""; width: 7px; height: 7px; margin-top: 6px; border-radius: 50%; border: 1.5px solid currentColor; }
+#doing li.s-done::before, #doing li.s-failed::before, #doing li.s-running::before { background: currentColor; }
+#doing li span { color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+#doing li.s-pending span { color: var(--muted); }
+#doing li em { display: block; font-style: normal; font-size: 12px; color: inherit; }
+#doing .dg-log { margin: 0; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: no-preference) { #doing li.s-running::before { animation: pulse 1s infinite alternate; } }
+#logbox { display: grid; gap: 8px; min-height: 0; }
+#log { max-height: 46vh; min-height: 120px; }
+.log-head { display: flex; align-items: center; gap: 12px; }
+.log-head label { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.log-head label:first-of-type { margin-left: auto; }
+#log { overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 8px 12px; font: 12.5px/1.65 "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace; }
+#log div { white-space: pre-wrap; }
+#log time { color: var(--faint); margin-right: 10px; }
+#log .warn { color: var(--warn); } #log .error { color: var(--bad); }
+#log.quiet div.info { display: none; }
+#log:empty::before { content: "暂无日志"; color: var(--muted); }
+
+/* 要处理的事：左边一条色带 + 浅底，最先被看到 */
+#pending { background: color-mix(in oklab, var(--warn) 7%, var(--panel)); border: 1px solid color-mix(in oklab, var(--warn) 35%, var(--line));
+  box-shadow: inset 3px 0 0 var(--warn); border-radius: 10px; padding: 10px 12px 10px 14px; display: grid; gap: 7px; font-size: 13px; }
+#pending strong { color: var(--warn); }
+#pending ul { margin: 0; padding-left: 18px; color: var(--muted); }
+#pending ul b { color: var(--text); font-weight: 500; }
+#fault { background: color-mix(in oklab, var(--bad) 6%, var(--panel)); border: 1px solid color-mix(in oklab, var(--bad) 35%, var(--line));
+  box-shadow: inset 3px 0 0 var(--bad); border-radius: 10px; padding: 10px 12px 10px 14px; display: grid; gap: 5px; font-size: 13px; }
+#fault a { color: var(--accent); }
+#fault { min-width: 0; overflow-wrap: anywhere; }      /* 长路径 / 长句子自己折行，别把右栏和整页撑宽 */
+#fault .ask { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } #fault .ask > * { min-width: 0; }
+.out { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
+.fx { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
+#fault code { font-size: 12.5px; background: var(--hover); padding: 1px 6px; border-radius: 5px; }
+.copy { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.copy .tip { font-size: 12px; color: var(--ok); opacity: 0; transition: opacity .2s; }
+.copy button[data-copied] + .tip, .copy button[data-failed] + .tip { opacity: 1; }
+.copy button[data-failed] + .tip { color: var(--bad); }
+select, input[type=text], input[type=number] { font: inherit; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); }
+
+/* ---------- 对话框 ---------- */
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
+  padding: 22px 24px; width: 480px; max-width: calc(100vw - 32px); box-shadow: var(--shadow-pop); }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { background: light-dark(rgb(24 20 14 / .32), rgb(0 0 0 / .55)); overflow: hidden; overscroll-behavior: contain; }
+dialog h3 { margin: 0 0 6px; font-size: 16px; }
+dialog p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+dialog label { display: grid; gap: 4px; margin-bottom: 12px; font-size: 13px; }
+dialog label small { color: var(--muted); font-size: 12px; }
+dialog .row { display: flex; gap: 10px; justify-content: flex-end; align-items: center; }
+dialog output { margin-right: auto; font-size: 13px; }
+#pwr-open.pwr-on { border-color: color-mix(in oklab, var(--ok) 45%, var(--line-strong)); color: var(--ok); background: color-mix(in oklab, var(--ok) 8%, var(--panel)); font-weight: 600; }
+#pwr-open.pwr-boost { border-color: color-mix(in oklab, var(--run) 45%, var(--line-strong)); color: var(--run); background: color-mix(in oklab, var(--run) 8%, var(--panel)); font-weight: 600; }
+#pwr-dialog { width: 540px; }
+.pwr-box { background: var(--sunk); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; display: grid; gap: 4px; }
+.pwr-checks { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 5px; font-size: 12.5px; }
+.pwr-checks li { display: flex; gap: 8px; align-items: baseline; }
+.pwr-checks li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.pwr-checks li.warn::before { background: var(--warn); }
+.pwr-checks strong { white-space: nowrap; }
+.pwr-checks span { color: var(--muted); }
+.pwr-modes { display: grid; gap: 8px; margin-bottom: 12px; }
+.pwr-mode { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: start; margin: 0 !important;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; background: var(--panel); }
+.pwr-mode:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.pwr-mode input { margin-top: 3px; }
+.pwr-mode strong { font-size: 13.5px; }
+.pwr-mode small { grid-column: 2; }
+.pwr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pwr-check-inline { display: flex !important; align-items: center; gap: 6px; margin-bottom: 8px !important; cursor: pointer; }
+
+/* ======================================================================
+   荧光强调（用户 2026-12-01）：只用在重点上——主操作、运行中的东西、完成率、下一次、要处理的事。
+   亮色用压暗的饱和色 + 淡光晕，暗色用真荧光 + 明显光晕。
+   ====================================================================== */
+:root {
+  --neon-a: light-dark(#0098b8, #22e4ff);                 /* 青：运行中 */
+  --neon-b: light-dark(#b81fc9, #ff4fd8);                 /* 品红 */
+  --neon-c: light-dark(#5b4ff0, #9b8cff);                 /* 紫：两者之间 */
+  --neon-ok: light-dark(#0c9a55, #3dffa0);
+  --glow-a: light-dark(rgb(0 152 184 / .28), rgb(34 228 255 / .5));
+  --glow-b: light-dark(rgb(184 31 201 / .22), rgb(255 79 216 / .42));
+  --glow-accent: light-dark(rgb(53 64 208 / .22), rgb(155 163 255 / .4));
+  --glow-ok: light-dark(rgb(12 154 85 / .3), rgb(61 255 160 / .55));
+  --glow-bad: light-dark(rgb(212 50 42 / .22), rgb(240 137 130 / .4));
+  --glow-warn: light-dark(rgb(194 116 0 / .2), rgb(225 176 78 / .35));
+}
+
+/* 运行中：窗口四边一条转圈的光（不挡点击） */
+@property --gp-ang { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+#runglow { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; opacity: 0; transition: opacity .5s; }
+html.is-running #runglow { opacity: 1; }
+#runglow::before, #runglow::after { content: ""; position: absolute; inset: 0; padding: 4px;
+  background: conic-gradient(from var(--gp-ang),
+    color-mix(in oklab, var(--neon-a) 22%, transparent) 0 52%,
+    var(--neon-a) 66%, var(--neon-c) 78%, var(--neon-b) 88%,
+    color-mix(in oklab, var(--neon-b) 22%, transparent) 97%);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; }
+#runglow::after { padding: 10px; filter: blur(12px); opacity: .7; }
+@media (prefers-reduced-motion: no-preference) {
+  html.is-running #runglow { animation: gp-spin 3.6s linear infinite; }
+}
+@keyframes gp-spin { to { --gp-ang: 360deg; } }
+
+/* 主操作 */
+#start:not(:disabled) { box-shadow: 0 0 0 1px var(--glow-a), 0 4px 18px -4px var(--glow-a); }
+#start:hover:not(:disabled) { box-shadow: 0 0 0 1px var(--neon-a), 0 4px 22px -2px var(--glow-a); }
+#stop:not(:disabled) { box-shadow: 0 0 14px -2px var(--glow-bad); }
+
+/* 选中页签：底边一道荧光 */
+.tabs button[aria-selected="true"] { background-image: linear-gradient(90deg, var(--neon-a), var(--neon-b));
+  background-size: 46% 2px; background-position: 50% calc(100% - 2px); background-repeat: no-repeat; }
+
+/* 顶栏状态灯、游戏色块 */
+.chip.on::before { background: var(--neon-ok); box-shadow: 0 0 0 2px color-mix(in oklab, var(--neon-ok) 18%, transparent), 0 0 8px var(--glow-ok); }
+.chip.off::before { box-shadow: 0 0 8px var(--glow-bad); }
+.gdot { box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08), 0 0 8px color-mix(in oklab, var(--g, transparent) 55%, transparent); }
+
+/* 完成率大数字 */
+.sum strong { background: linear-gradient(100deg, var(--neon-a), var(--neon-c) 55%, var(--neon-b));
+  background-clip: text; -webkit-background-clip: text; color: transparent; filter: drop-shadow(0 0 10px var(--glow-a)); }
+.sum strong small { -webkit-text-fill-color: var(--muted); color: var(--muted); }
+
+/* 下一次 / 正在跑的卡片和段 */
+.slot.next { box-shadow: inset 4px 0 0 var(--accent), 0 0 0 1px var(--glow-accent), 0 4px 22px -6px var(--glow-accent); }
+.slot.next .slot-time { color: var(--accent); text-shadow: 0 0 14px var(--glow-accent); }
+.seg.running { border-color: var(--neon-a); box-shadow: 0 0 0 1px var(--neon-a) inset, 0 0 18px -4px var(--glow-a); }
+ol.steps li.s-running::before { box-shadow: 0 0 8px var(--glow-a); }
+.week button[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--accent) inset, 0 0 14px -3px var(--glow-accent); }
+
+/* 右栏：运行中的状态卡和进度条 */
+html.is-running #status { border-color: color-mix(in oklab, var(--neon-a) 60%, var(--line)); box-shadow: 0 0 0 1px var(--glow-a), 0 6px 26px -8px var(--glow-a); }
+#status strong.s-running { color: var(--neon-a); text-shadow: 0 0 12px var(--glow-a); }
+#status strong.s-running::before { box-shadow: 0 0 0 4px color-mix(in oklab, var(--neon-a) 20%, transparent), 0 0 10px var(--neon-a); }
+#status strong.s-done { color: var(--neon-ok); text-shadow: 0 0 12px var(--glow-ok); }
+.bar { overflow: visible; }
+html.is-running .bar:not(.done, .bad) i { background: linear-gradient(90deg, var(--neon-a), var(--neon-c), var(--neon-b)); box-shadow: 0 0 10px var(--glow-a); }
+.bar.done i { background: var(--neon-ok); box-shadow: 0 0 10px var(--glow-ok); }
+html.is-running #doing { border-color: color-mix(in oklab, var(--neon-a) 55%, var(--line)); box-shadow: var(--shadow), 0 0 0 1px var(--glow-a), 0 4px 22px -8px var(--glow-a); }
+
+/* 要处理的事：色带发光 */
+#pending { box-shadow: inset 3px 0 0 var(--warn), 0 0 18px -6px var(--glow-warn); }
+#fault, #toast { box-shadow: inset 3px 0 0 var(--bad), 0 0 18px -6px var(--glow-bad); }
+#log .error { text-shadow: 0 0 8px var(--glow-bad); }
+/* ---------- 计划页：定时 / 手动二选一、一键做完、降临体力花在哪（2026-12-03）。图标是自己画的示意图，不用游戏素材 ---------- */
+.mode-sw { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; border-radius: 12px; background: var(--hover); border: 1px solid var(--line); }
+.mode-sw button { display: grid; gap: 1px; justify-items: center; border: 0; border-radius: 9px; padding: 8px 6px; background: none; color: var(--muted); }
+.mode-sw button b { font-size: 14.5px; } .mode-sw button small { font-size: 11.5px; }
+.mode-sw button[aria-pressed="true"] { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / .12), 0 0 0 1px var(--line-strong); }
+.one-card { padding: 16px 14px 12px; display: grid; gap: 10px; }
+.one-card .go { font-size: 17px; padding: 14px 16px; border-radius: 12px; width: 100%; }
+.one-card .one-sub { font-size: 12.5px; color: var(--muted); text-align: center; }
+.one-card details summary { font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.one-card .opt-line { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
+.arr-one { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 12px 14px; }
+.arr-one .t { display: grid; gap: 1px; min-width: 0; }
+.arr-one .t small { font-size: 12px; color: var(--muted); }
+.arr-one .t b { font-size: 16px; }
+.arr-one .t span { font-size: 12px; color: var(--muted); }
+.dia-head { display: grid; gap: 2px; padding: 12px 14px 8px; }
+.dia-head b { font-size: 16px; } .dia-head small { font-size: 12px; color: var(--muted); }
+.dia-warn { color: var(--warn, #c2410c); font-weight: 600; }
+.dia-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
+.dia-row .t { display: grid; gap: 2px; min-width: 0; } .dia-row .t b { font-size: 15px; } .dia-row .t small { font-size: 12px; color: var(--muted); }
+.stepper { display: grid; grid-template-columns: 40px 64px 40px; align-items: center; text-align: center; }
+.stepper button { height: 40px; padding: 0; font-size: 20px; border-radius: 10px; }
+.stepper output { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stepper output.zero { color: var(--muted); font-weight: 400; }
+.arr-btns { display: grid; gap: 6px; justify-items: stretch; }
+.dia-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .dia-head small { grid-column: 1 / -1; }
+.gi { position: relative; width: 52px; height: 52px; border-radius: 13px; display: grid; place-items: center; flex: none;
+  background: color-mix(in oklab, var(--gi, #888) 14%, var(--panel)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--gi, #888) 35%, transparent); }
+.gi > svg { width: 36px; height: 36px; }
+.gi .badge { position: absolute; right: -5px; bottom: -5px; width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center;
+  background: var(--panel); box-shadow: 0 0 0 1px var(--line-strong), var(--shadow); }
+.gi .badge svg { width: 19px; height: 19px; }
+.gi-hourglass { --gi: #d6383b; } .gi-cycle { --gi: #24a160; } .gi-sword { --gi: #c48a1c; } .gi-gamepad { --gi: #3b82d6; }
+#arr-dialog { width: min(640px, calc(100vw - 24px)); padding: 18px 16px; }
+.arr-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+.arr-pick button { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 12px; border-color: var(--line); }
+.arr-pick button b { font-size: 15px; } .arr-pick button small { grid-column: 2; font-size: 12px; color: var(--muted); }
+.arr-pick button .gi { grid-row: span 2; }
+.arr-pick button.has-art { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 6px 6px 9px; }
+.arr-pick button.has-art small { grid-column: 1; }
+.gico { width: 1.3em; height: 1.3em; vertical-align: -0.32em; margin: 0 1px; object-fit: contain; }
+.tok { display: block; font-size: 12px; line-height: 24px; color: var(--muted); }
+.tok > span { white-space: nowrap; }
+.tok > span:nth-child(n+3) { margin-left: 8px; }
+.tok .gico { width: 22px; height: 22px; margin: 0 3px 0 0; vertical-align: -6px; }
+.arr-one .t .tok { margin-top: 2px; }
+.arr-pick button .tok { grid-column: 2; } .arr-pick button.has-art .tok { grid-column: 1; padding: 0 4px; }
+.arr-pick button.has-art b, .arr-pick button.has-art small { padding: 0 4px; }
+.ga { display: block; width: 100%; aspect-ratio: 554 / 218; object-fit: cover; border-radius: 8px; background: var(--line); }
+.arr-one .ga { width: 132px; }
+.arr-pick button.no-icon { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+.arr-pick button.no-icon small, .arr-pick button.no-icon .tok { grid-column: 1; }
+.arr-note { display: block; font-size: 12px; color: var(--accent); }
+.arr-pick button small.arr-note { color: var(--accent); }
+.arr-info { border-top: 1px solid var(--line); grid-template-columns: auto minmax(0, 1fr); }
+.arr-pick button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent) inset; }
+/* ---------- 配置栏（2026-12-04 用户：按大类点开勾要做的，程序自己排进各次登录按时跑）---------- */
+h2.sec { margin: 6px 2px -4px; font-size: 12.5px; }
+.cats { display: grid; gap: 8px; }
+.cat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+.cat.open { border-color: var(--line-strong); }
+.cat-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 4px; padding-left: 14px; }
+.cat-head input { width: 18px; height: 18px; margin: 0; }
+.cat-btn { display: grid; grid-template-columns: auto auto minmax(0, 1fr) 14px; align-items: center; gap: 10px; text-align: left;
+  border: 0; border-radius: 0; background: none; padding: 13px 14px 13px 8px; }
+.cat-btn b { font-size: 15.5px; font-weight: 650; }
+.cat-btn .cat-n { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.cat-btn .cat-when { font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cat-btn::after { content: "›"; color: var(--faint); font-size: 16px; line-height: 1; transition: rotate .15s; justify-self: end; }
+.cat-btn[aria-expanded="true"]::after { rotate: 90deg; }
+.cat.none .cat-btn b { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .cat-btn::after { transition: none; } }
+ul.items { list-style: none; margin: 0; padding: 2px 0 6px; border-top: 1px solid var(--line); }
+ul.items > li + li { border-top: 1px solid color-mix(in oklab, var(--line) 55%, transparent); }
+.irow { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 14px; cursor: pointer; font-size: 14px; }
+.irow:hover { background: var(--hover); }
+.irow input { width: 17px; height: 17px; margin: 0; }
+.irow .nm small { display: block; font-size: 12px; color: var(--muted); }
+.irow .nm small.tip { color: var(--warn); font-weight: 600; }
+.irow .when { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+li.skip .irow .nm { color: var(--muted); }
+li.skip .irow .when { color: var(--faint); }
+.item-opts { display: grid; gap: 0; margin: 0 14px 10px 42px; border-radius: 10px; background: var(--sunk); border: 1px solid var(--line); overflow: hidden; }
+.item-opts > * + * { border-top: 1px solid var(--line); }
+.item-opts .dia-row { border-top: 0; padding: 8px 12px; }
+.item-opts .dia-row + .dia-row, .item-opts > * + .dia-row { border-top: 1px solid var(--line); }
+.item-opts .dia-row .t b { font-size: 13.5px; font-weight: 600; }
+.item-opts .stepper { grid-template-columns: 34px 60px 34px; }
+.item-opts .stepper button { height: 34px; font-size: 18px; }
+.item-opts .stepper output { font-size: 14px; }
+.item-opts > .slot { border: 0; border-radius: 0; box-shadow: none; background: none; }
+.item-opts .arr-one { padding: 10px 12px; }
+.item-opts .opt-line { display: flex; gap: 8px; align-items: center; padding: 9px 12px; font-size: 13.5px; cursor: pointer; }
+.opt-text { display: grid; gap: 4px; padding: 9px 12px; font-size: 13.5px; }
+.opt-text input { font: inherit; font-size: 13.5px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); min-width: 0; }
+.opt-text small { font-size: 12px; color: var(--muted); }
+.cat-foot { display: flex; padding: 0 14px 10px; }
+.slot-head .slot-name.sum-cats { color: var(--text); }
+/* 查阅栏：本轮做到哪（只看，不能勾） */
+.run-card { padding-bottom: 6px; }
+.run-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 14px 10px; }
+.run-head b { font-size: 15px; } .run-head span { font-size: 12.5px; color: var(--muted); }
+.run-head .tag { margin-left: auto; }
+.run-segs { padding: 0 10px 4px; }
+.seg-head { min-height: 38px; }
+/* 每轮前后截图（用户 2026-12-04）。2026-12-10 用户：截图只给程序看，面板只列读出来的数字，不放缩略图 / 原图 / 放大对比 */
+.run-shots { margin: 6px 10px 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.run-shots > b { display: block; font-size: 13px; margin: 0 4px 6px; }
+.shots { display: grid; gap: 4px; min-width: 0; }
+/* 道具前后对比只看数字（用户 2026-12-07）：每样一行，图标 22px，数字等宽；名字太长省略，不撑宽。
+   同一轮里所有行共用一套列（subgrid）：前数右对齐、箭头一条线、后数左对齐、变化靠右；没变的整行调淡 */
+.shots:has(.cnt-place) { grid-template-columns: 22px minmax(0, 1fr) auto auto auto minmax(3.6em, auto); gap: 0 6px; max-width: 560px; }
+.cnt-place, .cnt, .cnt li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; min-width: 0; }
+.cnt-place { padding: 2px 0 6px; }
+.cnt-place + .cnt-place { border-top: 1px solid var(--line); padding-top: 6px; }
+.cnt-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
+.cnt-head b { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cnt { list-style: none; margin: 0; padding: 0; }
+.cnt li { align-items: center; min-height: 28px; }
+.cnt-ic { width: 22px; height: 22px; display: grid; place-items: center; }
+.cnt-ic img { width: 22px; height: 22px; object-fit: contain; border-radius: 4px; }
+.cnt-n { font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; }
+.cnt-v { white-space: nowrap; font: 600 12.5px/1.3 var(--num); font-variant-numeric: tabular-nums; }
+.cnt-v.before { text-align: right; font-weight: 500; } .cnt-v.after { color: var(--accent); }
+.cnt-v.cnt-miss { font-weight: 400; color: var(--muted); font-family: inherit; font-size: 11.5px; }
+.cnt-ar { font-style: normal; color: var(--muted); font-size: 11px; }
+.cnt-d { font-style: normal; font-size: 11.5px; text-align: right; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cnt-d.up { color: var(--ok); font-weight: 600; } .cnt-d.down { color: var(--text); font-weight: 600; }
+.cnt li.same > * { opacity: .55; } .cnt li.same .cnt-v.after { color: inherit; font-weight: 500; }
+/* 每次登录卡片里的「道具前后对比」（用户 2026-12-07：不另列一排日期，跟着上面的日期 / 这次登录走）*/
+.slot-items { margin: 2px 10px 6px; border-top: 1px solid var(--line); }
+.slot-items > summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px; font-size: 13px; cursor: pointer; list-style: none; }
+.slot-items > summary::-webkit-details-marker { display: none; }
+.slot-items > summary b { font-weight: 600; } .slot-items > summary small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.slot-items > summary::after { content: "›"; margin-left: auto; color: var(--muted); transition: rotate .15s; }
+.slot-items[open] > summary::after { rotate: 90deg; }
+.slot-items > .shots { padding: 0 4px 4px; }
+@media (max-width: 400px) { .shots:has(.cnt-place) { gap: 0 4px; } .cnt-v { font-size: 12px; } }
+.shots-card .opt-line { display: flex; gap: 8px; align-items: center; padding: 12px 14px; font-size: 13.5px; cursor: pointer; }
+.shots-card .opt-line b { font-weight: 600; }
+/* 活动结束倒计时（用户 2026-12-06）：状态下面一张小卡，只列当前游戏里读到过结束时间的限时活动，快结束的在前；每行高度固定，数字等宽，不让页面抖 */
+#ends { padding: 10px 14px 8px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+#ends:empty { display: none; }
+#ends h2 { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+#ends ul { list-style: none; margin: 0; padding: 0; }
+#ends li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); }
+#ends li:first-child { border-top: 0; }
+#ends .e-name { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ends .e-left { font: 600 14.5px/1.3 var(--num); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+#ends .e-sub { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#ends .e-cd { min-width: 105px; display: flex; align-items: baseline; justify-content: flex-end; gap: 4px; white-space: nowrap; }
+#ends .e-what { font-size: 12px; color: var(--text); font-weight: 600; }
+#ends li.soon .e-left { color: var(--warn); } #ends li.last .e-left { color: var(--bad); } #ends li.over .e-left { color: var(--muted); font-weight: 500; }
+/* 有活动卡底图的（用户 2026-12-11）：整行做成小横幅，底图是 tools/draw_icons.py 画的 *_bg.jpg（不带字），字叠在上面 */
+#ends li.art { border: 0; margin: 6px 0; padding: 12px 14px; border-radius: 10px; color: #fff; min-height: 58px; align-items: center;
+  background: linear-gradient(90deg, rgb(0 0 0 / .38), rgb(0 0 0 / .08) 60%, rgb(0 0 0 / .3)), var(--art) center / cover no-repeat, #444; }
+#ends li.art .e-name { font-size: 15px; text-shadow: 0 1px 3px rgb(0 0 0 / .5); }
+#ends li.art .e-sub, #ends li.art .e-what { color: rgb(255 255 255 / .86); text-shadow: 0 1px 2px rgb(0 0 0 / .5); }
+#ends li.art .e-left { color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / .5); }
+#ends li.art.soon .e-left { color: #ffe1a3; } #ends li.art.last .e-left { color: #ffc2c2; } #ends li.art.over { filter: grayscale(.7); }
+/* 历史记录留多久 / 手动删（用户 2026-12-07）：查阅栏最下面一张小卡 */
+.keep-card { padding: 10px 14px 12px; display: grid; gap: 8px; }
+.keep-card .keep-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
+.keep-card .keep-row b { font-size: 13.5px; font-weight: 600; }
+.keep-card .keep-row small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.keep-card select { margin-left: auto; font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); }
+.keep-card .keep-del { justify-content: flex-end; }
+.keep-card .keep-del button { color: var(--bad); }
+@media (max-width: 760px) {      /* 手机竖屏 */
+  header { gap: 6px 8px; padding: 8px 10px; }
+  header .chips { margin-left: 0; flex-wrap: wrap; overflow: visible; }
+  #clock { flex: 1 1 100%; }
+  header > * { order: 3; } header > .brand, header > #game-btn { order: 0; } #guide-open { order: 1; margin-left: auto; }
+  .hdr-state { padding: 4px 11px; font-size: 12.5px; }
+  .game-btn { min-width: 0; }
+  .view > .col { padding: 10px 10px 20px; }
+  .actbar > .col { padding: 8px 10px 10px; }
+  #game-menu { min-width: 0; max-width: calc(100vw - 20px); }
+  dialog { max-width: calc(100vw - 16px); }
+}
+@media (min-width: 761px) and (max-height: 560px) {   /* 手机横屏 */
+  header { flex-wrap: nowrap; gap: 6px; padding: 6px 10px; }
+  header .brand { display: none; }
+  .game-btn { min-width: 0; }
+}
+/* ---------- 新手指引（用户 2026-12-10：各卡片的「详情」都删了，说明改成这份指引；第一次打开自动出现，随时能跳过，顶栏「?」再看）---------- */
+#guide { zoom: 1; position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: hidden; color: var(--text); }
+#guide::backdrop { background: transparent; }
+.g-mask { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.g-mask path { fill: light-dark(rgb(18 16 14 / .58), rgb(0 0 0 / .72)); }
+.g-spot { position: absolute; left: 0; top: 0; width: 0; height: 0; border-radius: 12px; pointer-events: none;
+  border: 3px solid var(--accent);
+  box-shadow: 0 0 0 4px light-dark(rgb(53 64 208 / .24), rgb(155 163 255 / .28)), 0 0 18px light-dark(rgb(53 64 208 / .45), rgb(155 163 255 / .55));
+  transition: left .2s, top .2s, width .2s, height .2s;
+  animation: g-pulse 1.8s ease-in-out infinite; }
+.g-spot.none { display: none; }
+@keyframes g-pulse {
+  0%, 100% { box-shadow: 0 0 0 4px light-dark(rgb(53 64 208 / .24), rgb(155 163 255 / .28)), 0 0 18px light-dark(rgb(53 64 208 / .42), rgb(155 163 255 / .5)); }
+  50% { box-shadow: 0 0 0 8px light-dark(rgb(53 64 208 / .12), rgb(155 163 255 / .16)), 0 0 24px light-dark(rgb(53 64 208 / .6), rgb(155 163 255 / .68)); }
+}
+.g-tip { position: absolute; left: 12px; top: 12px; width: min(calc(380px * var(--ui)), calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: visible;
+  font-size: calc(14px * var(--ui)); border-radius: 14px; background: var(--panel); border: 1.5px solid var(--accent); box-shadow: var(--shadow-pop); }
+#guide.is-warn .g-tip { border-color: var(--bad); }
+.g-body { padding: 1em 1.15em .85em; max-height: calc(100vh - 24px); overflow-y: auto; border-radius: 13px; }
+.g-arrow { position: absolute; width: 14px; height: 14px; background: var(--panel); border: 1.5px solid var(--accent); pointer-events: none; z-index: 1; }
+.g-arrow.top { top: -8px; border-right: 0; border-bottom: 0; transform: translateX(-50%) rotate(45deg); }
+.g-arrow.bottom { bottom: -8px; border-left: 0; border-top: 0; transform: translateX(-50%) rotate(45deg); }
+.g-arrow.left { left: -8px; border-right: 0; border-top: 0; transform: translateY(-50%) rotate(45deg); }
+.g-arrow.right { right: -8px; border-left: 0; border-bottom: 0; transform: translateY(-50%) rotate(45deg); }
+.g-top { display: flex; align-items: center; gap: .6em; margin-bottom: .3em; }
+.g-n { font-size: .86em; color: var(--muted); }
+.g-top button { margin-left: auto; }
+#guide h3 { margin: 0 0 .4em; font-size: 1.15em; }
+#guide.is-warn h3 { color: var(--bad); }
+.g-text { font-size: .965em; line-height: 1.65; text-wrap: pretty; }
+#guide .g-text p { margin: 0 0 .45em; color: var(--text); font-size: inherit; }
+#guide .g-warn { border-left: 3px solid var(--bad); padding: .15em 0 .15em .75em; margin: .15em 0 .55em; }
+#guide .g-warn p { color: var(--bad); font-weight: 500; }
+#guide .g-warn p:last-child { margin-bottom: 0; }
+#guide .g-sub { color: var(--muted) !important; font-size: .9em !important; margin-top: .35em !important; }
+.g-text ul { margin: .15em 0 .45em; padding-left: 1.3em; }
+.g-text li { color: var(--warn); font-weight: 600; }
+.g-text small { display: block; margin-top: .3em; color: var(--muted); font-size: .9em; }
+#guide label.g-agree { display: flex; align-items: flex-start; gap: .55em; margin: .65em 0 .15em; padding: .55em .7em;
+  border-radius: 10px; background: var(--sunk); border: 1px solid var(--line-strong); font-size: .92em; line-height: 1.45; cursor: pointer; color: var(--text); }
+#guide label.g-agree input { margin: .2em 0 0; width: 1.15em; height: 1.15em; flex: none; accent-color: var(--bad); }
+.g-nav { display: flex; justify-content: flex-end; gap: .6em; margin-top: .75em; }
+#guide button.small { font-size: .9em; padding: .25em .85em; }
+#guide button:focus:not(:focus-visible) { outline: none; }
+.g-nav button { min-width: 5.6em; }
+@media (prefers-reduced-motion: reduce) { .g-spot { transition: none; animation: none; } }
+
+/* ---------- 版本更新提示（路线 A：自动检测，用户决定更不更新；优先应用内下载安装，同时支持浏览器下载）---------- */
+#upd-open { position: relative; }
+#upd-open.has-new::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel); }
+#upd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--accent); box-shadow: var(--shadow); font-size: 13px; }
+#upd-bar .ub-text { flex: 1 1 160px; min-width: 0; display: grid; gap: 1px; }
+#upd-bar .ub-text b { font-size: 13.5px; color: var(--text); }
+#upd-bar .ub-text small { font-size: 12px; color: var(--muted); }
+#upd-bar .ub-acts { display: flex; gap: 6px; margin-left: auto; }
+#upd-dialog { width: 500px; }
+.upd-box { background: var(--sunk); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; display: grid; gap: 4px; }
+.upd-box .upd-meta { color: var(--muted); font-size: 12px; }
+.upd-notes { margin: 0 0 12px; padding: 10px 12px; max-height: 220px; overflow-y: auto; border-radius: 10px;
+  background: var(--sunk); border: 1px solid var(--line); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: var(--text); }
+.upd-prog { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: var(--sunk); border: 1px solid var(--line); display: grid; gap: 6px; font-size: 12.5px; }
+.upd-track { height: 7px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.upd-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--accent); transition: width .2s; }
+.upd-prog-row { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.upd-err { color: var(--bad); font-size: 12.5px; }
+.upd-warn { color: var(--warn); font-size: 12.5px; }
+#upd-dialog .row { flex-wrap: wrap; gap: 8px; }
+#upd-dialog .row .upd-spacer { margin-right: auto; }
+/* ---------- 实时画面小窗（用户 2026-12-11：学 MaaEnd，设置里开关，默认关）---------- */
+#preview { margin: 0; justify-self: center; width: min(100%, 520px); }
+.pv-box { position: relative; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; background: #000; box-shadow: var(--shadow), 0 0 0 1px var(--line); }
+.pv-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.pv-box img:not([src]) { visibility: hidden; }
+.pv-state { position: absolute; top: 10px; right: 12px; display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px;
+  font-size: 12px; color: #eee; background: rgb(0 0 0 / .45); }
+.pv-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #9a9a9a; }
+.pv-state.live::before { background: #3dff8a; box-shadow: 0 0 6px #3dff8a; }
+/* ---------- 通用：分组卡、设置行、开关、分段选择、空状态 ---------- */
+.group { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+.group > h3 { margin: 0; padding: 12px 14px 4px; font-size: 13px; font-weight: 650; color: var(--muted); }
+.srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 11px 14px; font-size: 14px; }
+.srow + .srow { border-top: 1px solid color-mix(in oklab, var(--line) 60%, transparent); }
+.srow > .t { display: grid; gap: 1px; min-width: 0; }
+.srow > .t small { font-size: 12px; color: var(--muted); text-wrap: pretty; }
+.srow > .v { font-size: 13px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.srow.full { grid-template-columns: minmax(0, 1fr); }
+button.srow { width: 100%; border: 0; border-radius: 0; background: none; text-align: left; }
+button.srow::after { content: "›"; color: var(--faint); font-size: 18px; line-height: 1; }
+.switch { appearance: none; -webkit-appearance: none; position: relative; width: 46px; height: 28px; margin: 0; border-radius: 999px; cursor: pointer;
+  background: var(--line-strong); transition: background-color .15s; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: translate .15s; }
+.switch:checked { background: var(--accent); } .switch:checked::after { translate: 18px 0; }
+.switch:disabled { opacity: .45; cursor: default; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.seg button { padding: 4px 12px; font-size: 13px; border-radius: 8px; border-color: var(--line); }
+.seg button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.empty { display: grid; justify-items: center; gap: 4px; padding: 28px 16px; text-align: center; color: var(--muted); }
+.empty svg { width: 40px; height: 40px; color: var(--faint); margin-bottom: 4px; }
+.empty b { color: var(--text); font-size: 14px; font-weight: 600; }
+.empty small { font-size: 12.5px; text-wrap: pretty; }
+.empty button { margin-top: 8px; }
+.about-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; align-items: center; padding: 12px 14px; }
+.about-head svg { grid-row: span 2; }
+.about-head b { font-size: 15px; } .about-head small { font-size: 12px; color: var(--muted); }
+details.lic { padding: 0 14px 12px; font-size: 12.5px; color: var(--muted); }
+details.lic summary { cursor: pointer; padding: 11px 0; font-size: 14px; color: var(--text); list-style: none; display: flex; }
+details.lic summary::-webkit-details-marker { display: none; }
+details.lic summary::after { content: "›"; margin-left: auto; color: var(--faint); font-size: 18px; line-height: 1; transition: rotate .15s; }
+details.lic[open] summary::after { rotate: 90deg; }
+details.lic ul { margin: 4px 0 0; padding-left: 18px; line-height: 1.7; }
+.group > details.lic { border-top: 1px solid color-mix(in oklab, var(--line) 60%, transparent); }
+/* ---------- 定时页：环境检查（学 MaaEnd「调度环境检查」）、暂停全部 ---------- */
+.env h3 { display: flex; align-items: center; gap: 8px; }
+.env.ok h3 { padding-bottom: 12px; }
+.env.ok h3::before { content: "✓"; color: var(--ok); font-weight: 700; }
+.env .srow .t b { font-size: 14px; font-weight: 600; }
+.env .srow button { color: var(--accent); border-color: transparent; background: none; font-weight: 600; padding: 4px 8px; }
+.paused-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px 10px 14px; border-radius: 10px; font-size: 13px;
+  background: color-mix(in oklab, var(--warn) 8%, var(--panel)); border: 1px solid color-mix(in oklab, var(--warn) 35%, var(--line)); box-shadow: inset 3px 0 0 var(--warn); }
+.paused-bar b { color: var(--warn); } .paused-bar button { margin-left: auto; }
+#pause-all.on { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 45%, var(--line-strong)); }
+/* ---------- 任务页：行尾 › 打开底部弹层；不支持的项置灰 ---------- */
+.irow { grid-template-columns: 18px minmax(0, 1fr) auto 30px; }
+.irow .more { width: 30px; height: 30px; padding: 0; border: 0; background: none; color: var(--faint); font-size: 18px; line-height: 1; border-radius: 8px; }
+.irow .more:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+li.unsup .irow { cursor: default; } li.unsup .irow .nm { color: var(--muted); }
+li.unsup .irow .nm small.unsup-why { color: var(--warn); font-weight: 600; }
+dialog.sheet { margin: auto auto 0; width: min(720px, 100vw); max-width: 100vw; max-height: 86vh; padding: 0; border-radius: 18px 18px 0 0;
+  display: flex; flex-direction: column; overflow: hidden; }
+dialog.sheet:not([open]) { display: none; }
+.sheet-head { display: flex; align-items: center; gap: 10px; padding: 16px 16px 8px; }
+.sheet-head h3 { margin: 0; font-size: 17px; flex: 1; min-width: 0; }
+.sheet-body { overflow-y: auto; padding: 4px 16px 12px; display: grid; gap: 10px; }
+.sheet-body .item-opts { margin: 0; }
+.sheet-foot { padding: 10px 16px 14px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.sheet-foot button { padding: 11px; border-radius: 12px; }
+.sheet-foot small { font-size: 12px; color: var(--muted); text-align: center; }
+details.desc { background: var(--sunk); border: 1px solid var(--line); border-radius: 10px; }
+details.desc summary { cursor: pointer; padding: 10px 12px; font-size: 14px; font-weight: 600; list-style: none; display: flex; }
+details.desc summary::-webkit-details-marker { display: none; }
+details.desc summary::after { content: "›"; margin-left: auto; color: var(--faint); font-size: 18px; line-height: 1; transition: rotate .15s; }
+details.desc[open] summary::after { rotate: 90deg; }
+details.desc p { margin: 0; padding: 0 12px 10px; font-size: 13px; color: var(--muted); text-wrap: pretty; }
+details.desc p.tip { color: var(--warn); font-weight: 600; }
+.log-head h2 { margin-right: auto; }
+</style>
+<script>
+/* 旧 WebView（Chromium < 123，不少国产手机停在 100–122）不认 light-dark() 和 CSS 嵌套：颜色变量整条作废，页面一片白。
+   这里把样式表里的 light-dark(亮, 暗) 按当前亮 / 暗换成其中一个；认得的浏览器什么都不做。 */
+(() => {
+  if (window.CSS && CSS.supports("color", "light-dark(#000, #fff)")) return;
+  const meta = document.querySelector('meta[name="color-scheme"]'), mq = matchMedia("(prefers-color-scheme: dark)");
+  const styles = Array.from(document.querySelectorAll("style")), src = styles.map(s => s.textContent);
+  const pick = (css, dark) => {
+    let out = "", i = 0;
+    for (;;) {
+      const k = css.indexOf("light-dark(", i);
+      if (k < 0) return out + css.slice(i);
+      out += css.slice(i, k);
+      let depth = 0, j = k + 11, comma = -1;
+      for (; j < css.length; j++) {
+        const c = css[j];
+        if (c === "(") depth++;
+        else if (c === ")") { if (!depth) break; depth--; }
+        else if (c === "," && !depth && comma < 0) comma = j;
+      }
+      if (comma < 0) { out += "light-dark("; i = k + 11; continue; }      // 注释里的字样，不是颜色
+      out += pick((dark ? css.slice(comma + 1, j) : css.slice(k + 11, comma)).trim(), dark);
+      i = j + 1;
+    }
+  };
+  const apply = () => {
+    const dark = meta.content === "dark" || (meta.content !== "light" && mq.matches);
+    styles.forEach((s, n) => { s.textContent = pick(src[n], dark).replace(/&:has\([^{]*\{[^}]*\}/g, ""); });
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  };
+  apply();
+  mq.addEventListener ? mq.addEventListener("change", apply) : mq.addListener(apply);
+  new MutationObserver(apply).observe(meta, { attributes: true });
+})();
+</script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img class="logo" src="/icon.png" width="26" height="26" alt="">
+    <h1>AutoLab</h1>
+  </div>
+  <button id="game-btn" class="game-btn" type="button" aria-haspopup="menu" aria-expanded="false" commandfor="game-menu" command="toggle-popover" title="切换游戏">
+    <span id="game-ico"><i class="gdot"></i></span><span id="game-name">读取中…</span>
+    <svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <div id="game-menu" popover="auto"><div focusgroup="menu nomemory" aria-labelledby="game-btn" id="game-list"></div></div>
+  <span class="vsep" aria-hidden="true"></span>
+  <div id="clock" title="北京时间（GMT+8）">
+    <strong id="clock-now">GMT+8 --:--</strong>
+    <span id="clock-next"></span>
+  </div>
+  <div class="chips" aria-live="polite">
+    <span class="chip" id="c-dev">平板</span>
+    <span class="chip" id="c-game">游戏</span>
+  </div>
+  <button id="hdr-state" type="button" class="hdr-state" title="">读取中…</button>
+  <button id="guide-open" type="button" class="ghost icon" title="新手指引" aria-label="新手指引">
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.6 9.5a2.5 2.5 0 0 1 4.9.7c0 1.8-2.5 2.2-2.5 3.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.15" fill="currentColor"/></svg>
+  </button>
+</header>
+<dialog id="guide" aria-labelledby="g-title" aria-describedby="g-text">
+  <svg class="g-mask" id="g-mask" aria-hidden="true"><path id="g-mask-path" fill-rule="evenodd"></path></svg>
+  <div class="g-spot" id="g-spot"></div>
+  <div class="g-tip" id="g-tip">
+    <div class="g-arrow" id="g-arrow" hidden></div>
+    <div class="g-body">
+      <div class="g-top"><span class="g-n" id="g-n"></span><button type="button" class="small ghost" id="g-skip">跳过</button></div>
+      <h3 id="g-title"></h3>
+      <div class="g-text" id="g-text"></div>
+      <label class="g-agree" id="g-agree-wrap" hidden><input type="checkbox" id="g-agree"><span>我已知晓上述风险并同意自行承担</span></label>
+      <div class="g-nav"><button type="button" class="small" id="g-prev">上一步</button><button type="button" class="small primary" id="g-next">下一步</button></div>
+    </div>
+  </div>
+</dialog>
+<dialog id="opt-dialog" aria-labelledby="opt-title">
+  <form method="dialog" id="opt-form">
+    <h3 id="opt-title">运行选项</h3>
+        <div id="opt-fields"></div>
+    <div class="row">
+      <output id="opt-msg"></output>
+      <button type="button" id="opt-close">关闭</button>
+      <button type="button" id="opt-save" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="unsaved-dialog" aria-labelledby="unsaved-title" aria-describedby="unsaved-msg">
+  <form method="dialog">
+    <h3 id="unsaved-title">有未保存的修改</h3>
+    <p id="unsaved-msg"></p>
+    <div class="row">
+      <button value="cancel">取消</button>
+      <button value="discard">不保存</button>
+      <button value="save" class="primary" autofocus>保存并切换</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="pwr-dialog" aria-labelledby="pwr-title">
+  <form method="dialog" id="pwr-form">
+    <h3 id="pwr-title">静音值守</h3>
+    <div class="pwr-box" id="pwr-summary">读取中…</div>
+    <ul class="pwr-checks" id="pwr-checks"></ul>
+    <div class="pwr-modes" role="radiogroup" aria-label="等待时的省电方式">
+      <label class="pwr-mode">
+        <input type="radio" name="pwr-mode" value="sleep" checked>
+        <strong>睡眠</strong>
+        <small>到点唤醒，跑完再睡</small>
+      </label>
+      <label class="pwr-mode">
+        <input type="radio" name="pwr-mode" value="throttle">
+        <strong>限功不睡</strong>
+        <small>降频静音，不断网</small>
+      </label>
+    </div>
+    <div class="pwr-grid">
+      <label>CPU 上限 %
+        <input type="number" id="pwr-cpu" min="15" max="80" value="30" inputmode="numeric">
+      </label>
+      <label>运行时方案
+        <select id="pwr-normal"></select>
+      </label>
+    </div>
+    <label class="pwr-check-inline">
+      <input type="checkbox" id="pwr-disp" checked>等待时熄屏
+    </label>
+    <label class="pwr-check-inline">
+      <input type="checkbox" id="pwr-now" checked>开启后 3 秒生效
+    </label>
+    <div class="row">
+      <output id="pwr-msg"></output>
+      <button type="button" id="pwr-close">关闭</button>
+      <button type="button" id="pwr-save">保存</button>
+      <button type="button" id="pwr-exit" hidden>退出值守</button>
+      <button type="button" id="pwr-enter" class="primary">开启</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="arr-dialog" aria-labelledby="arr-title">
+  <form method="dialog">
+    <h3 id="arr-title">降临的体力花在哪</h3>
+    <div class="arr-pick" id="arr-pick"></div>
+    <div class="row"><button type="button" id="arr-cancel">取消</button></div>
+  </form>
+</dialog>
+<dialog id="upd-dialog" aria-labelledby="upd-title">
+  <form method="dialog" id="upd-form">
+    <h3 id="upd-title">版本更新</h3>
+    <div class="upd-box" id="upd-box">读取中…</div>
+    <div class="upd-notes" id="upd-notes" hidden></div>
+    <div class="upd-prog" id="upd-prog" hidden>
+      <div class="upd-track"><div class="upd-fill" id="upd-fill"></div></div>
+      <div class="upd-prog-row"><span id="upd-prog-text"></span><span id="upd-prog-speed"></span></div>
+    </div>
+    <p class="upd-warn" id="upd-busy" hidden>正在运行任务，等本轮结束后再更新。</p>
+    <p class="upd-err" id="upd-err" hidden></p>
+    <div class="row">
+      <button type="button" id="upd-check" class="small">检查更新</button>
+      <button type="button" id="upd-ignore" class="small ghost" hidden>忽略此版本</button>
+      <span class="upd-spacer"></span>
+      <button type="button" id="upd-browser" hidden>浏览器下载</button>
+      <button type="button" id="upd-inapp" class="primary" hidden>应用内下载并安装</button>
+      <button type="button" id="upd-close">关闭</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="item-sheet" class="sheet" aria-labelledby="sheet-title">
+  <div class="sheet-head"><h3 id="sheet-title"></h3><button type="button" class="ghost icon" id="sheet-close" aria-label="关闭">
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+  <div class="sheet-body" id="sheet-body"></div>
+  <div class="sheet-foot" id="sheet-foot"></div>
+</dialog>
+<main>
+  <section id="v-home" class="view" aria-label="首页">
+    <div class="col">
+      <div id="upd-bar" hidden role="status"></div>
+      <div id="no-game" class="paused-bar" hidden role="status"></div>
+      <figure id="preview" hidden aria-label="实时画面"><div class="pv-box"><img id="pv-img" alt="游戏实时画面"><span class="pv-state" id="pv-state">待机</span></div></figure>
+      <div id="status" role="status">
+        <strong id="st-title">未运行</strong><span id="st-msg"></span><span id="st-count"></span>
+        <div class="bar" id="bar"><i></i></div>
+      </div>
+      <div id="toast" role="alert"></div>
+      <div id="fault" hidden></div>
+      <div id="pending" hidden aria-live="polite"></div>
+      <section id="doing" hidden aria-label="正在做"></section>
+      <div id="ends" aria-label="活动结束倒计时"></div>
+      <div id="run-now" hidden></div>
+      <div id="today"><p class="today-empty">读取中…</p></div>
+    </div>
+  </section>
+  <section id="v-tasks" class="view" aria-label="任务" hidden>
+    <div class="col">
+      <div class="view-head"><h2 class="vh">任务</h2>
+        <button type="button" class="small" id="log-toggle" aria-expanded="false" aria-controls="logbox">日志</button></div>
+      <div id="logbox" hidden>
+        <div class="log-head"><h2>运行日志</h2><label><input type="checkbox" id="log-quiet">只看警告</label></div>
+        <div id="log" role="log" aria-label="运行日志"></div>
+      </div>
+      <div id="plan"><p class="today-empty">读取中…</p></div>
+    </div>
+    <div class="actbar"><div class="col">
+      <button type="button" class="primary go-btn" id="go">开始</button>
+      <div class="quick-wrap">
+        <button type="button" id="quick-btn" aria-expanded="false" aria-controls="quick" aria-haspopup="menu">
+          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>快捷选项</button>
+        <div id="quick" role="menu" hidden></div>
+      </div>
+    </div></div>
+  </section>
+  <section id="v-sched" class="view" aria-label="定时" hidden>
+    <div class="col">
+      <div class="view-head"><h2 class="vh">定时</h2>
+        <button type="button" class="small" id="pause-all" title="所有游戏到点都不自动跑，重启后也保持；再点一次恢复">暂停全部</button></div>
+      <div id="env"></div>
+      <div id="sched"><p class="today-empty">读取中…</p></div>
+    </div>
+  </section>
+  <section id="v-set" class="view" aria-label="设置" hidden>
+    <div class="col">
+      <div class="view-head"><h2 class="vh">设置</h2></div>
+      <div id="settings-body">
+        <section class="group" aria-labelledby="sg-look"><h3 id="sg-look">外观</h3>
+          <div class="srow"><span class="t">主题</span>
+            <span class="seg" id="scheme-seg" role="group" aria-label="主题"><button type="button" data-scheme="">跟随系统</button><button type="button" data-scheme="light">浅色</button><button type="button" data-scheme="dark">深色</button></span></div>
+        </section>
+        <section class="group" aria-labelledby="sg-pv"><h3 id="sg-pv">实时画面</h3>
+          <label class="srow"><span class="t"><span>首页显示实时画面</span><small>运行时在首页小窗里看游戏画面；开着会多耗电、手机更热</small></span>
+            <input type="checkbox" class="switch" id="pv-on"></label>
+          <div class="srow"><span class="t">清晰度</span>
+            <span class="seg" id="pv-w" role="group" aria-label="清晰度"><button type="button" data-v="640">低</button><button type="button" data-v="854">中</button><button type="button" data-v="1280">高</button></span></div>
+          <div class="srow"><span class="t">刷新</span>
+            <span class="seg" id="pv-fps" role="group" aria-label="每秒几帧"><button type="button" data-v="1">1 帧/秒</button><button type="button" data-v="2">2 帧/秒</button><button type="button" data-v="5">5 帧/秒</button></span></div>
+        </section>
+        <section class="group" aria-labelledby="sg-run" id="sg-run-box"><h3 id="sg-run">运行</h3>
+          <button type="button" class="srow" id="opt-open"><span class="t"><span>运行选项</span><small>不归哪一项任务管的选项</small></span></button>
+          <button type="button" class="srow" id="pwr-open"><span class="t"><span>静音值守</span><small>电脑等定时时降频静音、到点唤醒</small></span></button>
+        </section>
+        <section class="group" aria-labelledby="sg-keep"><h3 id="sg-keep">历史记录</h3>
+          <div id="keep-box"></div>
+        </section>
+        <section class="group" aria-labelledby="sg-upd"><h3 id="sg-upd">更新</h3>
+          <div class="srow"><span class="t">当前版本</span><span class="v" id="set-ver">—</span></div>
+          <button type="button" class="srow" id="upd-open"><span class="t"><span>检查更新</span><small id="upd-sub">有新版本时会提示，由你决定更不更新</small></span></button>
+        </section>
+        <section class="group" aria-labelledby="sg-help"><h3 id="sg-help">帮助</h3>
+          <button type="button" class="srow" id="guide-open2"><span class="t"><span>新手指引</span><small>重新看一遍各页面怎么用</small></span></button>
+        </section>
+        <section class="group" aria-labelledby="sg-about"><h3 id="sg-about">关于</h3>
+          <div class="about-head">
+            <svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="7" fill="var(--ink)"/><path d="M10 7.5l6.5 4.5-6.5 4.5z" fill="var(--on-ink)"/></svg>
+            <b>AutoLab</b><small>游戏日常自动化：只看屏幕、点屏幕，不改游戏数据</small>
+          </div>
+          <details class="lic"><summary>开源许可</summary>
+            <p>AutoLab 自己的代码按 GNU AGPL-3.0 发布。用到的第三方组件：</p>
+            <ul>
+              <li>scrcpy server（Apache-2.0，已修改：后台屏幕不抢焦点）</li>
+              <li>Shizuku API（Apache-2.0）</li>
+              <li>OpenCV（Apache-2.0）、NumPy（BSD-3-Clause）、PyAV（BSD-3-Clause）、FFmpeg（LGPL-2.1+）</li>
+              <li>RapidOCR 及 PaddleOCR 模型（Apache-2.0）、ONNX Runtime（MIT）</li>
+              <li>FastAPI / Starlette / Pydantic / Uvicorn / PyYAML（MIT、BSD-3-Clause）</li>
+              <li>CPython（PSF-2.0）及 Termux 基础库（各自的许可）</li>
+            </ul>
+          </details>
+        </section>
+      </div>
+    </div>
+  </section>
+</main>
+<nav id="nav" aria-label="页面">
+  <button type="button" data-view="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5V20h-5.5v-5.5h-5V20H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>首页</span></button>
+  <button type="button" data-view="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5l1.8 1.8L9 5M4 13.5l1.8 1.8L9 12M12 7h8M12 14h8M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>任务</span></button>
+  <button type="button" data-view="sched"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>定时</span></button>
+  <button type="button" data-view="set"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>设置</span><i class="badge" id="nav-badge" hidden></i></button>
+</nav>
+<div id="runglow" aria-hidden="true"></div>
+<script>
+let DEV = "平板";   // 「平板」或「手机」：引擎跑在哪台设备上（/api/state 的 device_word）
+const $ = id => document.getElementById(id);
+const LABEL = { pending: "等待", off: "不跑", running: "进行中", done: "完成", skipped: "跳过", failed: "失败", stopped: "已停止" };
+const TITLE = { idle: "空闲", running: "运行中", done: "完成", incomplete: "未完成", stopped: "已停止" };
+const opened = new Map();          // segment id -> steps unfolded by hand (overrides the automatic choice)
+let lastLogKey = "", flowKey = "", running = false, lastRunningSeg = "", lastState = null;
+
+function chip(el, on, text) {
+  el.className = "chip " + (on === null ? "" : on ? "on" : "off");
+  el.textContent = text;
+}
+function esc(s) { const d = document.createElement("span"); d.textContent = s ?? ""; return d.innerHTML; }
+
+let toastTimer;
+function toast(msg) {
+  clearTimeout(toastTimer);
+  $("toast").textContent = msg;
+  toastTimer = setTimeout(() => $("toast").textContent = "", 6000);
+}
+async function post(url, body) {
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) toast(d.error || `请求失败（${r.status}）`);
+    return r.ok ? d : null;
+  } catch { toast("后台已断开，请从桌面重新打开"); return null; }
+}
+
+// 每个请求都带超时：手机 WebView 里曾有一次 /api/state 一直不回，轮询就此停住，面板一直显示开跑前的「空闲」（2026-12-02）
+const timeoutSignal = ms => {       // AbortSignal.timeout 要 Chromium 103
+  if (AbortSignal.timeout) return AbortSignal.timeout(ms);
+  const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal;
+};
+const fetchT = (url, ms = 8000, opt = {}) => fetch(url, { ...opt, signal: timeoutSignal(ms) });
+
+// ---- Beijing clock and the next scheduled login ----
+const BJ = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function bjMinutes(t) { const [h, m] = BJ.format(t).split(":").map(Number); return h * 60 + m; }
+function hm(mins) { const h = Math.floor(mins / 60), m = mins % 60; return h ? `${h} 时 ${m} 分后` : `${m} 分后`; }
+// 顶栏：GMT+8 时刻 + 离下一轮定时（所有游戏里最近的那次）的倒计时，每秒走一次（用户 2026-12-02）
+let clockSkew = 0, nextAt = 0, nextText = "", noNextText = "";
+function renderClock(st) {
+  if (st?.now) clockSkew = st.now - Date.now() / 1000;
+  const n = st?.power?.next_slot;
+  nextAt = n ? (st.now || Date.now() / 1000) + n.wait_seconds : 0;
+  nextText = n ? `下一轮 ${n.time} ${n.game}` : "";
+  noNextText = st?.day_reset_hour !== undefined ? `无定时 · ${String(st.day_reset_hour).padStart(2, "0")}:00 换日` : "";
+  tickClock();
+}
+function tickClock() {
+  const now = Date.now() / 1000 + clockSkew;
+  $("clock-now").textContent = "GMT+8 " + BJ.format(now * 1000);
+  let text = noNextText;
+  if (nextAt) {
+    const left = Math.max(0, Math.round(nextAt - now));
+    text = `${nextText} · 还有 ${Math.floor(left / 3600)} 时 ${String(Math.floor(left / 60) % 60).padStart(2, "0")} 分 ${String(left % 60).padStart(2, "0")} 秒`;
+  }
+  $("clock-next").textContent = text;
+  tickEnds(now);
+}
+// ---- 活动结束倒计时（用户 2026-12-06）：结束时刻以游戏里官方显示的为准（引擎路过活动页时读的），这里每秒倒数 ----
+const BJD = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+let endsKey = "";
+function leftText(left, exact, over) {
+  if (left <= 0) return over || "已结束";
+  const d = Math.floor(left / 86400), p = n => String(n).padStart(2, "0");
+  if (!exact) return d ? `约 ${d} 天` : "不到 1 天";
+  return `${d ? `${d} 天 ` : ""}${p(Math.floor(left / 3600) % 24)}:${p(Math.floor(left / 60) % 60)}:${p(Math.floor(left % 60))}`;
+}
+function renderEnds(st) {
+  const list = st.deadlines || [], key = JSON.stringify(list);
+  if (key === endsKey) return;
+  endsKey = key;
+  $("ends").innerHTML = !list.length ? "" : `<h2>活动 / 赛季倒计时</h2><ul>${list.map(d => {
+    const start = /开启|开始/.test(d.label || ""), tag = d.label ? (start ? "距开始" : "距结束") : "", at = esc(BJD.format(d.end * 1000));
+    const bg = d.art ? ` data-art style="--art:url('${artUrl(d.art.replace(/(\.\w+)$/, "_bg$1"))}')"` : "";
+    return `<li data-end="${d.end}" data-exact="1" data-over="${tag ? (start ? "已开始" : "已结束") : ""}"${bg}><span class="e-name">${esc(d.name)}</span>
+      <span class="e-sub" title="${start ? "开始时刻" : "结束时刻"}">${at}</span><span class="e-cd">${tag ? `<span class="e-what">${tag}</span>` : ""}<b class="e-left"></b></span></li>`;
+  }).join("")}</ul>`;
+  tickEnds(Date.now() / 1000 + clockSkew);
+}
+function tickEnds(now) {
+  for (const li of $("ends").querySelectorAll("li[data-end]")) {
+    const left = li.dataset.end - now, text = leftText(left, li.dataset.exact === "1", li.dataset.over), b = li.querySelector(".e-left");
+    if (b.textContent !== text) b.textContent = text;
+    li.className = (left <= 0 ? "over" : left < 86400 ? "last" : left < 3 * 86400 ? "soon" : "") + ("art" in li.dataset ? " art" : "");
+  }
+}
+setInterval(tickClock, 1000);
+// 完成度旁边：正在跑哪一轮（几点那次 / 补跑 / 手动）、正在做哪一项
+function nowText(st) {
+  return st?.status === "running" ? `正在跑「${st.label || "手动"}」这轮 · ${st.message}` : "";
+}
+function renderNow(st) {
+  const t = nowText(st);
+  for (const el of document.querySelectorAll(".sum-now")) { el.textContent = t; el.hidden = !t; }
+}
+
+// 呼吸灯一个来回 2 秒：新画出来的灯从「现在该在的位置」接着闪
+function keepBeat() { document.documentElement.style.setProperty("--beat", `-${(performance.now() / 1000 % 2).toFixed(2)}s`); }
+function isOpen(s) {
+  if (opened.has(s.id)) return opened.get(s.id);
+  return ["running", "failed", "stopped"].includes(s.status);
+}
+// 查阅栏最上面：这一轮（正在跑 / 刚跑完的）每段做到哪一步。只看，不能勾（用户 2026-12-04）；配置栏没勾的步不列
+function renderFlow(st) {
+  const segs = st.segments, box = $("run-now"), show = st.status !== "idle";
+  const key = JSON.stringify([segs, st.status, st.label, st.shots]) + JSON.stringify([...opened]);
+  if (key === flowKey) return;
+  flowKey = key;
+  keepBeat();
+  // 用户已经滑到这张卡片下面在看别的：卡片重画后变高 / 变矮，把页面补回原位，别让正在看的内容跳走
+  const sc = $("v-home"), below = $("today").getBoundingClientRect().top;
+  const past = !box.hidden && below <= sc.getBoundingClientRect().top;
+  box.hidden = !show;
+  if (!show) { box.innerHTML = ""; return; }
+  const list = segs.filter(s => s.status !== "off");
+  const st2 = { done: "done", incomplete: "failed", stopped: "stopped", running: "running" }[st.status] || "pending";
+  box.innerHTML = `<article class="slot run-card ${running ? "running" : ""}">
+    <div class="run-head"><b>${running ? "正在运行" : "上一轮"}</b><span>${esc(st.label || "手动")}</span><span class="tag s-${st2}">${esc(TITLE[st.status])}</span></div>
+    <div class="run-segs">${list.map(s => {
+      const steps = s.steps.filter(t => t.status !== "off");
+      const finished = steps.filter(t => ["done", "skipped"].includes(t.status)).length;
+      const open = isOpen(s);
+      return `<article class="seg ${s.status}" data-seg="${s.id}">
+      <div class="seg-head">
+        <span class="nm">${esc(s.name)}</span>
+        ${steps.length ? `<span class="count">${finished}/${steps.length}</span>` : ""}
+        <span class="tag s-${s.status}">${LABEL[s.status] || esc(s.status)}</span>
+        ${steps.length ? `<button type="button" class="fold" data-fold="${s.id}" aria-expanded="${open}"
+          aria-controls="st-${s.id}" aria-label="${open ? "收起" : "展开"}「${esc(s.name)}」的步骤"></button>` : ""}
+      </div>
+      <ol class="steps" id="st-${s.id}" ${open ? "" : "hidden"}>${steps.map(t =>
+        `<li class="s-${t.status}"><span>${esc(t.name)}${t.detail ? `<em class="s-${t.status}">${esc(t.detail)}</em>` : ""}</span></li>`).join("")}</ol>
+      ${s.detail ? `<div class="seg-detail">${esc(s.detail)}</div>` : ""}
+    </article>`;
+    }).join("")}</div></article>`;
+  if (past) sc.scrollTop += $("today").getBoundingClientRect().top - below;
+  // 换段时自动滚到正在做的那段：只在电脑宽屏做（左栏自己滚）；手机上是整页一起滚，会把用户正在看的地方拽走（2026-12-05）
+  const cur = segs.find(s => s.status === "running")?.id || "";
+  if (cur && cur !== lastRunningSeg && !$("v-home").hidden && !NARROW.matches && !past)
+    box.querySelector(`[data-seg="${cur}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  lastRunningSeg = cur;
+}
+
+// 每轮前后截图（选项 status_shots）：只列读出来的数字。截图只给程序看（用户 2026-12-10：降低版权问题），接口也不带截图地址
+const shotMiss = (r, ph, live, long) => r[ph + "_err"] ? (long ? `没截到：${r[ph + "_err"]}` : "没截到") : live && ph === "after" ? (long ? "这一轮做完后截" : "做完后截") : "没截";
+// 用户 2026-12-07：截图条里大片空白，看着怪 → 有 items 的那处只列每样道具：小图标 + 名字 +【×前】→【×后】+ 变了多少
+const cntNum = v => /^\d+(\/\d+)?$/.test(v || "") ? +v.split("/")[0] : null;
+function cntDelta(a, b) {
+  const x = cntNum(a), y = cntNum(b);
+  if (x === null || y === null) return a && b && a !== b ? `<em class="cnt-d">变了</em>` : `<em class="cnt-d"></em>`;
+  const d = y - x;
+  return d ? `<em class="cnt-d ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${Math.abs(d).toLocaleString("en-US")}</em>` : `<em class="cnt-d">没变</em>`;
+}
+function cntVal(v, x, miss, ph) {
+  return v ? `<span class="cnt-v ${ph}">【${x ? "×" : ""}${esc(v)}】</span>` : `<span class="cnt-v ${ph} cnt-miss">${esc(miss)}</span>`;
+}
+const cntChanged = x => !!x.before && !!x.after && x.before !== x.after;
+function itemsHTML(r, live) {
+  const miss = ph => r[ph + "_at"] ? "没读出" : shotMiss(r, ph, live);
+  return `<section class="cnt-place">
+    <div class="cnt-head"><b>${esc(r.name)}</b></div>
+    <ul class="cnt">${(r.items || []).map(x => `<li class="${x.before && x.before === x.after ? "same" : ""}"><span class="cnt-ic">${x.icon ? `<img src="${esc(x.icon)}" alt="" loading="lazy" decoding="async">` : ""}</span>
+      <span class="cnt-n">${esc(x.name)}</span>${cntVal(x.before, x.icon, miss("before"), "before")}<i class="cnt-ar" aria-hidden="true">→</i>${cntVal(x.after, x.icon, miss("after"), "after")}${cntDelta(x.before, x.after)}</li>`).join("")}</ul>
+  </section>`;
+}
+// 每次登录卡片里的「道具前后对比」：这次登录的每一轮一条，可折叠；默认只展开这一天最近的那一轮（用户 2026-12-07：
+// 以前在最上面另有一张卡 + 一排「今天 23:10 / 12-05 23:42」按钮，和下面的日期、登录时间重复了，只留原来的日期）
+const itemsFold = new Map();   // 运行目录 → 用户点开 / 收起过
+let itemsLatest = "";
+function slotItems(d, s) {
+  return d.runs.filter(r => r.slot === s.id && r.shots?.length).map(r => {
+    const open = itemsFold.get(r.dir) ?? r.dir === itemsLatest, live = r.status === "running";
+    const all = r.shots.flatMap(x => x.items || []), n = all.filter(cntChanged).length;
+    const who = r.label.replace(/^\d{1,2}:\d{2} /, ""), tag = who === "定时" && r.at === s.time ? "" : `${who} ${r.at}`;
+    return `<details class="slot-items" data-items="${esc(r.dir)}" ${open ? "open" : ""}>
+      <summary><b>道具前后对比</b><small>${tag ? esc(tag) + " · " : ""}${live ? "进行中" : all.length ? n ? `${n} 样有变化` : "都没变" : `${r.shots.length} 处没读出数字`}</small></summary>
+      ${shotsHTML(r.shots, live)}</details>`;
+  }).join("");
+}
+function shotsHTML(list, live = false) {
+  return `<div class="shots">${list.map(r => itemsHTML(r, live)).join("")}</div>`;
+}
+
+let lastStatus = "", panelRev = 0;
+function render(st) {
+  // 页面文件换了（推了新版面板 / 更新了程序）：没在编辑、没开对话框时自己重新加载，手机 App 里的网页不会自己刷新
+  if (!panelRev) panelRev = st.panel_rev || 0;
+  else if (st.panel_rev && st.panel_rev !== panelRev && !planDirty && !document.querySelector("dialog[open]")) { location.reload(); return; }
+  if (lastStatus && st.status !== lastStatus) setTimeout(loadDay, 300);   // a run started or ended: refresh the overview now
+  lastStatus = st.status;
+  lastState = st;
+  running = st.status === "running";
+  document.documentElement.classList.toggle("is-running", running);
+  renderGames(st.games || [], st.game_id || "");
+  renderClock(st);
+  lastSpec = st.options_spec || []; lastOptions = st.options || {};
+  $("opt-open").disabled = running;
+  renderPowerButton(st.power);
+  const d = st.device;
+  DEV = st.device_word || "平板";
+  chip($("c-dev"), d.asleep ? null : d.connected, DEV + (d.asleep ? "息屏" : d.connected ? "在线" : "离线"));
+  const noGame = d.connected && d.game_installed === false;
+  chip($("c-game"), d.connected ? d.game_running : null, noGame ? "未装游戏" : d.game_running ? "游戏运行" : "游戏未开");
+  $("no-game").hidden = !noGame;
+  if (noGame) $("no-game").innerHTML = `<b>手机上没找到 ${esc(st.game || "这个游戏")}</b><span>先在手机上装好游戏、自己登录一次，再回来开始；没装之前到点运行也会直接停下</span>`;
+  $("c-dev").title = d.error || "";
+  const reachable = d.connected || d.asleep;   // asleep = we turned the screen off after a run; starting wakes it
+  renderHdrState(st, reachable);
+  $("opt-open").hidden = !freeOpts().length;
+  $("sg-run-box").hidden = $("opt-open").hidden && $("pwr-open").hidden;
+  renderActbar(st, reachable);
+  renderPause(st);
+  renderVer(st);
+  pvTick();
+
+  lastSegs = st.segments;
+  renderFlow(st);
+  renderEnds(st);
+  renderPlan(st);
+  renderSched(st);
+  if ($("item-sheet").open) renderSheet();
+  const steps = st.segments.filter(s => s.status !== "off").flatMap(s => s.steps).filter(t => t.status !== "off");
+  const finished = steps.filter(t => ["done", "skipped", "failed"].includes(t.status)).length;
+  const idle = st.status === "idle" || !steps.length;
+  $("bar").firstElementChild.style.width = idle ? "0" : `${(finished / steps.length) * 100}%`;
+  $("bar").className = "bar " + ({ done: "done", incomplete: "bad", stopped: "bad" }[st.status] || "");
+  $("st-count").textContent = idle ? "" : `${finished} / ${steps.length} 步`;
+  $("st-title").textContent = TITLE[st.status];
+  $("st-title").className = "s-" + ({ done: "done", incomplete: "failed", stopped: "stopped", running: "running" }[st.status] || "pending");
+  const secs = st.started_at ? Math.round((st.finished_at || st.now) - st.started_at) : 0;
+  const took = `用时 ${Math.floor(secs / 60)} 分 ${secs % 60} 秒`;
+  $("st-msg").textContent = st.status === "idle" ? ""
+    : (running ? `${st.message} · ${took}` : took);
+  $("st-msg").title = $("st-msg").textContent;
+  document.title = (st.status === "idle" ? "" : `${TITLE[st.status]}${running ? ` ${finished}/${steps.length}` : ""} · `)
+    + `${st.game} · AutoLab`;
+
+  renderFault(st.fault);
+  renderPending(st.pending, reachable);
+  renderNow(st);
+  renderDoing(st);
+  if ($("upd-dialog").open) renderUpdateUI();
+
+  const key = st.log.length + ":" + (st.log.at(-1)?.t ?? "") + (st.log.at(-1)?.text ?? "");
+  if (key !== lastLogKey) {
+    lastLogKey = key;
+    const box = $("log"), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+    box.innerHTML = st.log.map(l => `<div class="${l.level}"><time>${l.t}</time>${esc(l.text)}</div>`).join("");
+    if (stick) box.scrollTop = box.scrollHeight;
+  }
+  guideAuto();
+}
+
+let pendingKey = "";
+function renderPending(p, reachable) {
+  const key = JSON.stringify(p) + running + reachable;
+  if (key === pendingKey) return;
+  pendingKey = key;
+  $("pending").hidden = !p || running;
+  if (!p || running) return;
+  $("pending").innerHTML = `<div><strong>未完成</strong> · ${esc((p.labels || []).join("、") || "上一轮")} ${esc(p.since)}</div>
+    <ul>${p.segments.map(s => `<li><b>${esc(s.name)}</b> · ${esc(s.why)}</li>`).join("")}</ul>
+    <div class="slots">
+      <button type="button" class="small primary" id="pending-go" ${reachable ? "" : 'disabled title="' + DEV + '未连接"'}>继续</button>
+      <button type="button" class="small" id="pending-drop">忽略</button>
+    </div>`;
+  $("pending-go").onclick = () => { opened.clear(); post("/api/resume"); };
+  $("pending-drop").onclick = () => { if (confirm("忽略这些未完成项？")) post("/api/pending/clear"); };
+}
+
+let faultKey = "";
+function renderFault(f) {
+  const key = JSON.stringify(f);
+  if (key === faultKey) return;
+  faultKey = key;
+  $("fault").hidden = !f;
+  if (!f) return;
+  $("fault").innerHTML = `<strong class="s-failed">故障：${esc(f.segment)}${f.step ? " · " + esc(f.step) : ""}</strong>
+    <div>${esc(f.reason)}</div>
+    <div class="ask">这一步没做成。把出错那一刻的画面和日志压成一个 zip，不用打开看，发给会修的人或贴到项目的 Issues：
+      ${exportCtl(f.run || "", "fault-out", true)}</div>`;
+}
+// 导出故障包（用户 2026-12-10：截图不给用户看，直接压成 zip 导出）：当前的故障，或「逐轮记录」里出过故障的那一轮
+const exportMsg = new Map();   // 哪一轮导出过、存在哪（逐轮记录每隔几秒重画，重画后照旧显示）
+function exportCtl(run, id, primary = false) {
+  const msg = exportMsg.get(run) || "";
+  return `<button type="button" class="small${primary ? " primary" : ""}" data-export="${esc(run)}" data-out="${esc(id)}">导出故障包</button>
+    <span class="out" id="${esc(id)}" role="status">${esc(msg)}</span>
+    <span class="copy" ${msg ? "" : "hidden"}><button type="button" class="small" command="--copy" commandfor="${esc(id)}">复制位置</button><span class="tip" role="status"></span></span>`;
+}
+document.addEventListener("click", async e => {
+  const btn = e.target.closest("[data-export]");
+  if (!btn) return;
+  const run = btn.dataset.export, out = $(btn.dataset.out), copyBox = out.nextElementSibling;
+  btn.disabled = true; out.textContent = "正在打包…"; copyBox.hidden = true;
+  try {
+    const r = await (await fetchT("/api/fault/export", 60000, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ run }) })).json();
+    if (!r.ok) throw new Error(r.error || "导出失败");
+    if (r.saved) { out.textContent = r.saved; copyBox.hidden = false; exportMsg.set(run, r.saved); }
+    else out.innerHTML = `<a href="${esc(r.url)}" download>${esc(r.name)}</a>（点它下载）`;
+  } catch (err) { out.textContent = "导出失败：" + err.message; }
+  btn.disabled = false;
+});
+
+// copy button (Invoker Commands, with a click fallback for browsers without them)
+const copyTimers = new WeakMap();
+async function copy(button, target) {
+  const text = target.innerText.trim();
+  if (!text) return;
+  let ok = true;
+  try { await navigator.clipboard.writeText(text); } catch { ok = false; }
+  const tip = button.nextElementSibling;
+  clearTimeout(copyTimers.get(button));
+  button.removeAttribute("data-copied"); button.removeAttribute("data-failed");
+  tip.textContent = "";
+  button.setAttribute(ok ? "data-copied" : "data-failed", "");
+  requestAnimationFrame(() => tip.textContent = ok ? "已复制" : "复制失败，请手动选中");
+  copyTimers.set(button, setTimeout(() => {
+    button.removeAttribute("data-copied"); button.removeAttribute("data-failed"); tip.textContent = "";
+  }, 2000));
+}
+if ("CommandEvent" in window)
+  document.addEventListener("command", e => { if (e.command === "--copy") copy(e.source, e.target); }, true);
+else
+  document.addEventListener("click", e => {
+    const b = e.target.closest('button[command="--copy"]');
+    const t = b && document.getElementById(b.getAttribute("commandfor"));
+    if (t) copy(b, t);
+  });
+
+let gamesKey = "", lastSpec = [], lastOptions = {}, lastSegs = [];
+function rerender() { if (lastState) render(lastState); }
+
+// ---- 游戏切换器：顶栏按钮 + 菜单（每个游戏一行，颜色来自 flow.yaml 的 cart.color；底部留「卡片码安装」入口） ----
+// 游戏只显示代号（flow.yaml 的 title，如 RE / CT）+ 图标（cart.icon，art/ 下自己画的），不显示全名（用户 2026-12-11）
+function gameIcon(g) {
+  return g?.cart?.icon ? `<img class="gicon" src="/api/art/${encodeURIComponent(g.id)}/${esc(g.cart.icon)}" alt="">` : '<i class="gdot"></i>';
+}
+const CHECK = '<svg class="ck" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function renderGames(games, id) {
+  const key = id + JSON.stringify(games) + running;
+  if (key === gamesKey) return;
+  gamesKey = key;
+  const g = games.find(x => x.id === id);
+  $("game-name").textContent = g?.name || "选择游戏";
+  $("game-ico").innerHTML = gameIcon(g);
+  $("game-btn").style.setProperty("--g", g?.cart?.color || "");
+  $("game-btn").disabled = running;
+  $("game-btn").title = running ? "运行中不能切换" : "切换游戏";
+  $("game-list").innerHTML = games.map(x => {
+    const meta = [x.logins ? `每天 ${x.logins} 次` : "", x.day_reset_hour != null ? `${String(x.day_reset_hour).padStart(2, "0")}:00 换日` : ""].filter(Boolean).join(" · ");
+    return `<button type="button" class="gm-item" data-game="${esc(x.id)}" aria-current="${x.id === id}" style="--g:${esc(x.cart?.color || "")}">
+      ${gameIcon(x)}<b>${esc(x.name)}</b><small>${esc(meta)}</small>${CHECK}</button>`;
+  }).join("") + `<div class="gm-sep" role="separator"></div>
+    <button type="button" class="gm-item gm-code" disabled>＋ 安装游戏<span>即将开放</span></button>`;
+}
+let menuByKey = false;
+// 旧 WebView 的降级（2026-12-09）：command / commandfor 要 Chromium 135，popover 要 114，position-area 要 129。
+// 没有的就自己接：按钮点一下开关菜单，菜单位置按按钮算；连 popover 都没有的用 .open 这个类显示。
+const menuNative = "commandForElement" in HTMLButtonElement.prototype;
+const menuPopover = "showPopover" in HTMLElement.prototype;
+const menuAnchored = !!(window.CSS && CSS.supports("position-area", "block-end"));
+if (!menuPopover) document.documentElement.classList.add("no-popover");
+function menuIsOpen() { return menuPopover ? $("game-menu").matches(":popover-open") : $("game-menu").classList.contains("open"); }
+function menuPlace() {
+  if (menuAnchored && menuPopover) return;
+  const b = $("game-btn").getBoundingClientRect(), m = $("game-menu");
+  m.style.position = "fixed";
+  m.style.margin = "0"; m.style.positionArea = "none"; m.style.right = m.style.bottom = "auto";
+  const top = b.bottom + 6, left = Math.max(8, Math.min(b.left, innerWidth - m.offsetWidth - 8));
+  m.style.top = top + "px"; m.style.left = left + "px";
+  const r = m.getBoundingClientRect();        // 祖先有 transform / filter 时 fixed 是相对它算的：量一下再补回来
+  m.style.top = (2 * top - r.top) + "px"; m.style.left = (2 * left - r.left) + "px";
+}
+function menuOpen() {
+  if (menuPopover) $("game-menu").showPopover(); else { $("game-menu").classList.add("open"); $("game-btn").setAttribute("aria-expanded", "true"); }
+  menuPlace();
+}
+function menuClose() {
+  if (menuPopover) { if (menuIsOpen()) $("game-menu").hidePopover(); }
+  else { $("game-menu").classList.remove("open"); $("game-btn").setAttribute("aria-expanded", "false"); }
+}
+if (!menuNative) $("game-btn").addEventListener("click", () => menuIsOpen() ? menuClose() : menuOpen());
+if (!menuPopover) document.addEventListener("click", e => { if (!e.target.closest("#game-menu, #game-btn")) menuClose(); });
+if (menuPopover && !menuAnchored) $("game-menu").addEventListener("toggle", e => { if (e.newState === "open") menuPlace(); });
+$("game-btn").addEventListener("pointerdown", () => menuByKey = false);
+$("game-btn").addEventListener("keydown", e => {
+  if (["Enter", " "].includes(e.key)) menuByKey = true;
+  if (e.key === "ArrowDown") {
+    e.preventDefault(); menuByKey = true;
+    if (!menuIsOpen()) { if (menuNative && menuAnchored) $("game-menu").showPopover({ source: $("game-btn") }); else menuOpen(); }
+    else $("game-list").querySelector("button:not(:disabled)")?.focus();
+  }
+});
+$("game-menu").addEventListener("toggle", e => {
+  $("game-btn").setAttribute("aria-expanded", e.newState === "open");
+  if (e.newState === "open" && menuByKey) $("game-list").querySelector("button:not(:disabled)")?.focus();
+});
+$("game-list").addEventListener("keydown", e => {    // arrow keys where focusgroup isn't built in yet
+  if (HAS_FOCUSGROUP || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+  const items = [...$("game-list").querySelectorAll("button:not(:disabled)")], i = items.indexOf(document.activeElement);
+  const n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+  e.preventDefault(); items[n]?.focus();
+});
+$("game-list").addEventListener("pointerover", e => e.target.closest("button:not(:disabled)")?.focus({ focusVisible: false }));
+$("game-list").addEventListener("click", async e => {
+  const id = e.target.closest("[data-game]")?.dataset.game;
+  if (!id) return;
+  $("game-menu").hidePopover();
+  if (id === lastState?.game_id) return;
+  const unsaved = unsavedTimes();
+  if (unsaved.length) {
+    const how = await askUnsaved(unsaved);
+    if (how === "cancel") return;
+    if (how === "save") for (const u of unsaved) if (!await saveTime(u.slot, u.time)) return;
+  }
+  // 换游戏：先把按钮和左栏换成新游戏（不等后台），再丢掉换之前发出、晚回来的旧游戏数据（gameGen），最后立刻拉新数据
+  const g = lastState?.games?.find(x => x.id === id);
+  const back = { name: $("game-name").textContent, ico: $("game-ico").innerHTML, color: $("game-btn").style.getPropertyValue("--g") };
+  gameGen++; wantGame = id;
+  $("game-name").textContent = g?.name || id; $("game-ico").innerHTML = gameIcon(g); $("game-btn").style.setProperty("--g", g?.cart?.color || "");
+  $("game-btn").disabled = true;
+  for (const box of ["today", "plan", "sched"]) $(box).innerHTML = '<p class="today-empty">读取中…</p>';
+  $("run-now").hidden = true;
+  const ok = await post("/api/game", { id });
+  $("game-btn").disabled = false;
+  gamesKey = "";
+  if (!ok) {
+    gameGen++; wantGame = "";
+    $("game-name").textContent = back.name; $("game-ico").innerHTML = back.ico; $("game-btn").style.setProperty("--g", back.color);
+    dayKey = ""; planKey = ""; rerender(); loadDay(); return;
+  }
+  opened.clear(); catOpen.clear();
+  lastLogKey = ""; flowKey = "";   // force a full redraw for the new game
+  planDirty = false; planKey = ""; schedKey = "";
+  viewDay = ""; dayKey = ""; dayData = null; openDetails.clear(); itemsFold.clear();
+  lastState = null;   // nothing may redraw from the old game's state any more
+  poll(); loadDay(); loadKeep();
+});
+
+// ---- 亮 / 暗：默认跟系统；设置页「主题」可选浅色 / 深色（存 gp-scheme） ----
+const schemeMeta = document.querySelector('meta[name="color-scheme"]'), sysDark = matchMedia("(prefers-color-scheme: dark)");
+function syncThemeColor() {
+  const dark = schemeMeta.content === "dark" || (schemeMeta.content !== "light" && sysDark.matches);
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#17181b" : "#ffffff";
+}
+addEventListener("storage", e => { if (e.key === "gp-scheme") { schemeMeta.content = e.newValue ?? "light dark"; syncThemeColor(); } });
+sysDark.addEventListener("change", syncThemeColor);
+syncThemeColor();
+
+function itemOpts() { return new Set((lastState?.categories || []).flatMap(c => c.items.flatMap(i => i.opts || []))); }
+function freeOpts() {      // 没归到配置栏任何小项里的选项，才放进「选项」对话框
+  const used = itemOpts();
+  return lastSpec.filter(o => o.type !== "plan" && !o.manual && !o.diamond && !o.card && !used.has(o.id));
+}
+function buildOptions(spec, values) {
+  $("opt-fields").innerHTML = freeOpts().map(o => {
+    const v = values[o.id];
+    const id = "opt-" + o.id;
+    let input;
+    if (o.type === "bool")
+      input = `<input type="checkbox" id="${id}" data-id="${o.id}" ${v ? "checked" : ""}>`;
+    else if (o.type === "choice")
+      input = `<select id="${id}" data-id="${o.id}">` + (o.choices || []).map(([val, label]) =>
+        `<option value="${esc(val)}" ${val === v ? "selected" : ""}>${esc(label)}</option>`).join("") + `</select>`;
+    else if (o.type === "int")
+      input = `<input type="number" id="${id}" data-id="${o.id}" value="${v ?? 0}" min="0" max="99" inputmode="numeric">`;
+    else
+      input = `<input type="text" id="${id}" data-id="${o.id}" value="${esc(v ?? "")}">`;
+    return `<label>${esc(o.name)}${o.hint ? `<small>${esc(o.hint)}</small>` : ""}${input}</label>`;
+  }).join("") || "<p>这个游戏没有可调选项。</p>";
+}
+$("opt-open").onclick = () => { $("opt-msg").textContent = ""; buildOptions(lastSpec, lastOptions);
+  $("opt-dialog").showModal(); };
+$("opt-close").onclick = () => $("opt-dialog").close();
+$("opt-save").onclick = async () => {
+  const values = {};
+  for (const el of $("opt-fields").querySelectorAll("[data-id]"))
+    values[el.dataset.id] = el.type === "checkbox" ? el.checked
+      : el.type === "number" ? Number(el.value) : el.value;
+  const r = await fetch("/api/options", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values }) });
+  const d = await r.json();
+  $("opt-msg").textContent = r.ok ? "已保存" : (d.error || "保存失败");
+  $("opt-msg").className = r.ok ? "s-done" : "s-failed";
+  if (r.ok) lastOptions = d.options;
+};
+
+// ---- quiet standby / power dialog ----
+let quietWaitingNow = false;
+function renderPowerButton(p) {      // 设置页「静音值守」那一行：右边小字是现在的状态（只在电脑上有）
+  const b = $("pwr-open");
+  quietWaitingNow = !!p?.quiet_waiting;
+  b.hidden = !!p?.unavailable || !!lastState?.mobile;
+  const sub = !p || !p.enabled ? "电脑等定时时降频静音、到点唤醒"
+    : p.in_boost ? "已开启 · 任务全速中" : p.mode === "sleep" ? "已开启 · 睡眠" : `已开启 · 限功 ${p.max_cpu_pct}%`;
+  const el = b.querySelector("small");
+  if (el && el.textContent !== sub) el.textContent = sub;
+}
+function fillPowerDialog(p) {
+  const nxt = p.next_slot
+    ? `${p.next_slot.game} 北京 ${p.next_slot.time}（${hm(Math.max(1, Math.round(p.next_slot.wait_seconds / 60)))}）`
+    : "无";
+  const stText = !p.enabled ? "未开启" : (p.in_boost ? "运行中 · 全速" : "静音等待中");
+  $("pwr-summary").innerHTML =
+    `<div><strong>状态</strong>　${esc(stText)}</div>` +
+    `<div><strong>方案</strong>　${esc(p.active_scheme_name || "未知")}</div>` +
+    `<div><strong>下次</strong>　${esc(nxt)}</div>` +
+    (p.last_action ? `<div style="color:var(--muted)">${esc(p.last_action)}</div>` : "");
+  $("pwr-checks").innerHTML = (p.checks || []).map(c =>
+    `<li class="${c.ok ? "" : "warn"}"><strong>${esc(c.label)}</strong><span>${esc(c.text)}</span></li>`).join("");
+  const radio = $("pwr-form").querySelector(`input[name="pwr-mode"][value="${p.mode || "sleep"}"]`);
+  if (radio) radio.checked = true;
+  $("pwr-cpu").value = p.max_cpu_pct ?? 30;
+  $("pwr-disp").checked = p.turn_off_display !== false;
+  const ms = !!p.modern_standby_only;   // this PC: dark screen = standby = scheduled runs frozen
+  const sleepRadio = $("pwr-form").querySelector('input[name="pwr-mode"][value="sleep"]');
+  sleepRadio.disabled = ms; $("pwr-disp").disabled = ms;
+  if (ms) { $("pwr-form").querySelector('input[name="pwr-mode"][value="throttle"]').checked = true; $("pwr-disp").checked = false; }
+  sleepRadio.closest("label").title = ms ? "本机不支持定时唤醒" : "";
+  const opts = [`<option value="">自动${p.normal_scheme_name ? "（" + p.normal_scheme_name + "）" : ""}</option>`]
+    .concat((p.schemes || []).map(s => `<option value="${esc(s.guid)}">${esc(s.name)}</option>`));
+  $("pwr-normal").innerHTML = opts.join("");
+  $("pwr-normal").value = p.preferred_normal_guid || "";
+  $("pwr-exit").hidden = !p.enabled;
+  $("pwr-enter").textContent = p.enabled ? "重新静音" : "开启";
+  $("pwr-enter").disabled = running;
+}
+function readPowerForm() {
+  const mode = $("pwr-form").querySelector('input[name="pwr-mode"]:checked')?.value || "sleep";
+  return {
+    mode,
+    max_cpu_pct: Math.max(15, Math.min(80, Number($("pwr-cpu").value) || 30)),
+    turn_off_display: $("pwr-disp").checked,
+    preferred_normal_guid: $("pwr-normal").value || "",
+  };
+}
+$("pwr-open").onclick = async () => {
+  $("pwr-msg").textContent = "";
+  $("pwr-dialog").showModal();
+  try {
+    const r = await fetch("/api/power");
+    if (!r.ok) throw new Error();
+    fillPowerDialog(await r.json());
+  } catch {
+    $("pwr-summary").innerHTML = `<div class="s-failed"><strong>后台已断开</strong></div>`;
+    $("pwr-msg").textContent = "请从桌面重新打开";
+    $("pwr-msg").className = "s-failed";
+  }
+};
+$("pwr-close").onclick = () => $("pwr-dialog").close();
+$("pwr-save").onclick = async () => {
+  const d = await post("/api/power/config", readPowerForm());
+  if (!d) { $("pwr-msg").textContent = "后台已断开，未保存"; $("pwr-msg").className = "s-failed"; return; }
+  $("pwr-msg").textContent = "已保存";
+  $("pwr-msg").className = "s-done";
+  if (d.power) { fillPowerDialog(d.power); renderPowerButton(d.power); }
+};
+$("pwr-enter").onclick = async () => {
+  const body = { ...readPowerForm(), sleep_now: $("pwr-now").checked };
+  const d = await post("/api/power/enter", body);
+  if (!d) { $("pwr-msg").textContent = "后台已断开，未生效"; $("pwr-msg").className = "s-failed"; return; }
+  $("pwr-msg").textContent = d.message || "已开启静音值守";
+  $("pwr-msg").className = "s-done";
+  if (d.power) { fillPowerDialog(d.power); renderPowerButton(d.power); }
+};
+$("pwr-exit").onclick = async () => {
+  const d = await post("/api/power/exit");
+  if (!d) { $("pwr-msg").textContent = "后台已断开，未退出"; $("pwr-msg").className = "s-failed"; return; }
+  $("pwr-msg").textContent = d.message || "已退出静音值守";
+  $("pwr-msg").className = "s-done";
+  if (d.power) { fillPowerDialog(d.power); renderPowerButton(d.power); }
+};
+
+// ---- 历史完成情况：每天几次登录、每次做哪些、各段做到哪 ----
+// 只有三种（用户 2026-12-11）：成功＝绿，失败＝红，未完成＝空；出错后补好的算成功，不再单独报告
+const TRI_TEXT = { ok: "成功", bad: "失败", todo: "未完成" };
+const LEGEND = Object.entries(TRI_TEXT);
+const segTri = st => ["done", "fixed"].includes(st) ? "ok" : ["failed", "stopped"].includes(st) ? "bad" : "todo";
+const slotTri = st => ["done", "fixed"].includes(st) ? "ok" : ["partial", "missed"].includes(st) ? "bad" : "todo";
+let viewDay = "", dayKey = "", dayData = null, dayTimer = 0;
+let gameGen = 0, wantGame = "";   // gameGen: bumped on every game switch; wantGame: the game we switched to, until the backend reports it
+const openDetails = new Set();     // which segment rows the user unfolded, kept across refreshes
+
+// ---- 四个页面（用户 2026-12-11，学 MaaEnd）：首页＝现在怎么样 + 记录；任务＝勾要做的 + 开始；定时＝几点跑 + 环境检查；设置 ----
+const HAS_FOCUSGROUP = Object.hasOwn(HTMLElement.prototype, "focusGroup");   // Edge 150+: arrow keys in the game menu are built in
+const VIEWS = ["home", "tasks", "sched", "set"];
+const NARROW = matchMedia("(max-width: 760px)");   // 手机竖屏
+let curView = "home";
+function showView(name) {
+  if (!VIEWS.includes(name)) name = "home";
+  curView = name;
+  for (const v of VIEWS) {
+    $("v-" + v).hidden = v !== name;
+    const b = document.querySelector(`#nav [data-view="${v}"]`);
+    v === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
+  }
+  try { localStorage.setItem("gp-view", name); } catch {}
+  closeQuick();
+  if (name === "home") loadDay();
+  if (name === "tasks") { planKey = ""; rerender(); }
+  if (name === "sched") { schedKey = ""; rerender(); loadEnv(); }
+  if (name === "set") { loadKeep(); renderSettings(); }
+  pvTick();
+}
+$("nav").addEventListener("click", e => { const v = e.target.closest("[data-view]")?.dataset.view; if (v) showView(v); });
+
+function untilText(time, nowSec) {
+  const [h, m] = time.split(":").map(Number), cur = bjMinutes(nowSec * 1000);
+  return hm((h * 60 + m - cur + 1440) % 1440 || 1440);
+}
+function todoOf(s) { return s.segments.filter(x => !["done", "unimpl", "running"].includes(x.status)).map(x => x.id); }
+function segRow(slotId, x) {
+  const k = x.fixed ? "ok" : segTri(x.status), key = `${slotId}/${x.id}`;
+  const sub = k === "bad" && x.detail ? `<small class="why">${esc(x.detail)}</small>` : "";
+  const dot = `<span class="dot k-${k}"></span><span class="nm">${esc(x.name)}${sub}</span>`;
+  const res = `<span class="res k-${k}">${TRI_TEXT[k]}</span>`;
+  if (!x.steps.some(t => t.status !== "off")) return `<li><div class="row">${dot}${res}</div></li>`;
+  const steps = x.steps.filter(t => t.status !== "off");
+  const doneSteps = steps.filter(t => ["done", "skipped"].includes(t.status)).length;
+  return `<li><details data-key="${esc(key)}" ${openDetails.has(key) ? "open" : ""}>
+    <summary>${dot}<span class="res steps-n">${doneSteps}/${steps.length} 步</span>${res}</summary>
+    <ol>${steps.map(t => `<li class="k-${segTri(t.status)}"><span>${esc(t.name)}${t.detail ? `<em>${esc(t.detail)}</em>` : ""}</span></li>`).join("")}</ol>
+  </details></li>`;
+}
+function meter(done, bad, total) {
+  const w = n => total ? (n / total * 100).toFixed(1) + "%" : "0";
+  return `<div class="meter" role="img" aria-label="成功 ${done} / ${total}"><i style="width:${w(done)}"></i><i class="bad" style="width:${w(bad)}"></i></div>`;
+}
+function renderDay(d) {
+  const reachable = !!lastState && (lastState.device.connected || lastState.device.asleep);
+  const key = JSON.stringify(d) + running + reachable + Math.floor(Date.now() / 60000);
+  if (key === dayKey) return;
+  dayKey = key;
+  keepBeat();
+  const nowSec = lastState?.now || Date.now() / 1000;
+  const slots = d.slots, ran = slots.filter(s => s.runs.length).length;
+  itemsLatest = d.runs.findLast(r => r.shots?.length)?.dir || "";
+  const pct = d.total ? Math.round(d.done / d.total * 100) : 0;
+  const count = st => slots.flatMap(s => s.segments).filter(x => st.includes(x.status)).length;
+  let html = `<div class="sum">
+      <strong>${pct}%<small>${d.done} / ${d.total} 项</small></strong>
+      <span>${d.is_today ? "今天" : esc(d.day.slice(5))} · 已跑 ${ran} / ${slots.length} 次</span>
+      ${meter(d.done, count(["failed", "stopped"]), d.total)}
+      <span class="sum-now" ${nowText(lastState) ? "" : "hidden"}>${esc(nowText(lastState))}</span>
+    </div>
+    <div class="week" role="group" aria-label="最近 7 天">${[...d.history].reverse().map(h =>
+      `<button type="button" data-day="${h.day}" aria-pressed="${h.day === d.day}" title="${h.day} · ${h.done}/${h.total}">
+        <span>${h.day === d.history[0].day ? "今天" : h.day.slice(5)}</span>
+        <span class="cells">${h.slots.map(s => `<i class="cell ${slotTri(s.state)}" title="${s.time} ${TRI_TEXT[slotTri(s.state)]} ${s.done}/${s.total}"></i>`).join("")}</span>
+      </button>`).join("")}</div>
+    <div class="legend" aria-label="颜色说明">${LEGEND.map(([k, t]) => `<span><i class="cell ${k}"></i>${t}</span>`).join("")}</div>`;
+  if (!slots.length) html += emptyBox("暂无运行记录", "到点运行或在「任务」页点「开始」后，这里会列出每次运行");
+  slots.forEach((s, i) => {
+    const bad = s.segments.filter(x => ["failed", "stopped"].includes(x.status)).length;
+    if (s.state === "off") return void (html += `<article class="slot off"><div class="slot-head">
+        <div class="slot-time">${esc(s.time)}<small>第 ${i + 1} 次</small></div>
+        <span class="slot-state st-todo">${TRI_TEXT.todo}</span><span class="slot-frac"></span>
+        <span class="slot-name">已全部关闭</span></div></article>`);
+    const tri = slotTri(s.state);
+    const state = s.state === "upcoming" ? `${TRI_TEXT.todo} · ${untilText(s.time, nowSec)}` : TRI_TEXT[tri];
+    const todo = todoOf(s).filter(id => id !== "boot");
+    const canRedo = d.is_today && !running && todo.length && s.state !== "upcoming";
+    html += `<article class="slot ${tri}">
+      <div class="slot-head">
+        <div class="slot-time">${s.manual ? "一键" : esc(s.time)}<small>${s.manual ? "手动" : `第 ${i + 1} 次`}</small></div>
+        <span class="slot-state st-${tri}">${esc(state)}</span>
+        <span class="slot-frac">${s.done} / ${s.total} 段</span>
+      </div>
+      ${meter(s.done, bad, s.total)}
+      <ul class="segl">${s.segments.map(x => segRow(s.id, x)).join("")}</ul>
+      ${slotItems(d, s)}
+      ${canRedo ? `<div class="slot-foot"><button type="button" class="small" data-redo="${s.id}" ${reachable ? "" : 'disabled title="' + DEV + '未连接"'}>补跑 ${todo.length} 段</button></div>` : ""}
+    </article>`;
+  });
+  if (d.extra.length)
+    html += `<article class="slot"><div class="slot-head"><div class="slot-time">其他</div>
+      <span class="slot-name">手动</span></div>
+      <ul class="segl">${d.extra.map(x => segRow("extra", x)).join("")}</ul></article>`;
+  if (d.runs.length)
+    html += `<details class="runs" data-key="runs" ${openDetails.has("runs") ? "open" : ""}><summary>逐轮记录 · ${d.runs.length} 轮</summary>
+      <table>${d.runs.map(r => `<tr><td>${esc(r.at)}</td><td>${esc(r.label)}</td>
+        <td><span class="k-${r.status === "done" ? "ok" : r.status === "running" ? "todo" : "bad"}">${esc(r.status === "running" ? TRI_TEXT.todo : r.message || r.status)}</span>
+        · ${r.minutes} 分钟<br><small style="color:var(--muted)">${r.segments.map(x => esc(x.name) + (x.status === "done" ? "" : `（${TRI_TEXT[segTri(x.status)]}）`)).join("、")}</small>${r.fault ? `<div class="fx">${exportCtl(r.dir, "fx-" + r.dir)}</div>` : ""}</td></tr>`).join("")}</table></details>`;
+  const box = $("today"), sc = $("v-home"), top = sc.scrollTop;
+  box.innerHTML = html;
+  sc.scrollTop = top;
+}
+$("today").addEventListener("toggle", e => {
+  const k = e.target.dataset?.key;
+  if (k) e.target.open ? openDetails.add(k) : openDetails.delete(k);
+  const it = e.target.dataset?.items;
+  if (it && e.target.open !== (itemsFold.get(it) ?? it === itemsLatest)) itemsFold.set(it, e.target.open);
+}, true);
+$("today").addEventListener("click", async e => {
+  const day = e.target.closest("[data-day]")?.dataset.day;
+  if (day) { viewDay = day === dayData?.history[0].day ? "" : day; openDetails.clear(); itemsFold.clear(); dayKey = ""; loadDay(); return; }
+  const s = dayData?.slots.find(x => x.id === e.target.closest("[data-redo]")?.dataset.redo);
+  if (!s) return;
+  const todo = todoOf(s), segments = todo.includes("boot") ? todo : ["boot", ...todo];
+  const tag = s.manual ? "一键" : s.time;
+  if (!confirm(`补跑 ${tag}：\n${s.segments.filter(x => todo.includes(x.id) && x.id !== "boot").map(x => x.name).join("、")}`)) return;
+  opened.clear();
+  await post("/api/start", { segments, label: `${tag} 补跑`, slot: s.id });
+  loadDay();
+});
+// ---- 未来运行预设：每次定时登录以后要做哪些段（取消勾选＝以后那次不做，存在 config/presets_<游戏>.json） ----
+let planKey = "", planDirty = false;   // planDirty: a time box is being edited, don't redraw over it
+const BJDAY = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit" });
+function nextRun(time, nowSec) {
+  const [h, m] = time.split(":").map(Number);
+  const wait = (h * 60 + m - bjMinutes(nowSec * 1000) + 1440) % 1440 || 1440;
+  return { wait, day: BJDAY.format((nowSec + wait * 60) * 1000) === BJDAY.format(nowSec * 1000) ? "今天" : "明天" };
+}
+// ---- 计划页（2026-12-03 用户：要简单，少字）：定时 / 手动二选一；手动＝一个大按钮做完今天；游戏 B另有「降临体力花在哪」 ----
+// 图标是照游戏里图标的意思自己画的简笔示意（红沙漏、绿循环箭头、金宝剑、蓝手柄、城堡、带锁孔的书）；活动写了 art: 就用活动卡图（tools/draw_icons.py 自己画的），这些只在没有卡图时兜底
+const GI = {
+  hourglass: `<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="3.5" width="18" height="3.2" rx="1.6" fill="#a8282b"/><rect x="7" y="25.3" width="18" height="3.2" rx="1.6" fill="#a8282b"/>
+    <path d="M9.6 6.7h12.8c0 5.2-3.9 6.9-4.9 9.3 1 2.4 4.9 4.1 4.9 9.3H9.6c0-5.2 3.9-6.9 4.9-9.3-1-2.4-4.9-4.1-4.9-9.3z" fill="#fff3f1" stroke="#d6383b" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M12.2 10.2h7.6c-.8 2-2.5 3.1-3.8 4.5-1.3-1.4-3-2.5-3.8-4.5zM11.7 23.6c.6-2.5 2.5-3.6 4.3-4.8 1.8 1.2 3.7 2.3 4.3 4.8z" fill="#e0484a"/><path d="M16 15.2v3.4" stroke="#e0484a" stroke-width="1.2" stroke-dasharray="1 1.2"/></svg>`,
+  cycle: `<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="#24a160" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M25.2 13.2A9.6 9.6 0 0 0 8.6 9.2"/><path d="M7.2 4.8v5.6h5.6"/><path d="M6.8 18.8a9.6 9.6 0 0 0 16.6 4"/><path d="M24.8 27.2v-5.6h-5.6"/></svg>`,
+  sword: `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M25.6 3.6l2.8 2.8L13.6 21.2l-2.8-2.8z" fill="#e6ebf1" stroke="#7d8a99" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M14.6 13.4l4 4" stroke="#b9c3cf" stroke-width="1"/><path d="M8.2 16.8l7 7" stroke="#c48a1c" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M11 21l-5.2 5.2" stroke="#8a5a1e" stroke-width="3" stroke-linecap="round"/><circle cx="5.2" cy="26.8" r="2" fill="#c48a1c"/></svg>`,
+  gamepad: `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9.2 10h13.6c3.6 0 5.6 3.1 6.1 8.2.4 3.5-1 5.8-3.2 5.8-2 0-3-2.3-5-3.9h-9.4c-2 1.6-3 3.9-5 3.9-2.2 0-3.6-2.3-3.2-5.8.5-5.1 2.5-8.2 6.1-8.2z" fill="#3b82d6"/>
+    <path d="M10 13.8v5M7.5 16.3h5" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="21.2" cy="14.8" r="1.5" fill="#fff"/><circle cx="23.8" cy="17.8" r="1.5" fill="#fff"/></svg>`,
+  castle: `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4.5 28V15.5h23V28z" fill="#efe4d0" stroke="#8b6b45" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M6.5 15.5V10h5v5.5M20.5 15.5V10h5v5.5M13 15.5V8.5h6v7" fill="#efe4d0" stroke="#8b6b45" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M5.8 10L9 5l3.2 5zM19.8 10L23 5l3.2 5zM12.3 8.5L16 2.8l3.7 5.7z" fill="#c8453d"/><path d="M13.6 28v-5a2.4 2.4 0 0 1 4.8 0v5z" fill="#6d8fc4"/></svg>`,
+  book: `<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="6" y="4.5" width="20.5" height="23.5" rx="2.6" fill="#5a6f86"/><rect x="8.6" y="4.5" width="2.2" height="23.5" fill="#44566a"/>
+    <path d="M26.5 9h-2v15h2" fill="#e9e1cf"/><circle cx="18.2" cy="15.2" r="4.6" fill="#e2b553" stroke="#b8862c" stroke-width="1"/>
+    <circle cx="18.2" cy="14.2" r="1.5" fill="#4d391b"/><path d="M17.4 14.8h1.6l.6 3.3h-2.8z" fill="#4d391b"/></svg>`,
+};
+const CARD = { event: { icon: "castle", name: "降临" }, memory: { icon: "book", name: "记忆档案馆" } };
+function gi(icon, card) {
+  return `<span class="gi gi-${icon}">${GI[icon] || ""}${card ? `<span class="badge">${GI[CARD[card].icon]}</span>` : ""}</span>`;
+}
+function artUrl(path) { return `/api/art/${encodeURIComponent(lastState?.game_id || "")}/${path.split("/").map(encodeURIComponent).join("/")}`; }
+function evArt(ev) { return ev?.art ? `<img class="ga" src="${artUrl(ev.art)}" alt="${esc(ev.name)}" loading="lazy">` : ""; }
+// 2026-12-03 用户：多用玩家熟悉的游戏图标——「体力」「钻石」后面跟图标（flow.yaml 的 icons:；2026-12-10 起是照游戏图标自己画的），活动下面写可获得的代币
+function withIcons(text) {
+  return Object.entries(lastState?.icons || {}).reduce((h, [w, path]) => h.split(esc(w)).join(`${esc(w)}<img class="gico" src="${artUrl(path)}" alt="">`), esc(text));
+}
+function tokenLine(ev) {     // 游戏 B写 token: {name, icon}；游戏 A一关掉好几样，写 tokens: [{name, icon, n}]
+  const list = ev?.tokens || (ev?.token ? [ev.token] : []);
+  return list.length ? `<span class="tok"><span>可获得的代币：</span>${list.map(t => `<span><img class="gico" src="${artUrl(t.icon)}" alt="">${esc(t.name)}${t.n ? ` ×${t.n}` : ""}</span>`).join("")}</span>` : "";
+}
+function arrSpec() { return lastSpec.find(o => o.type === "plan" && o.catalog); }
+function arrCat() {
+  const cat = arrSpec()?.catalog || {};
+  return { cat, areas: Object.fromEntries((cat.areas || []).map(a => [a.id, a])), events: cat.events || [] };
+}
+function arrNow() {     // 现在选的活动（只选一个，关卡自动最高）
+  const spec = arrSpec(), v = lastOptions[spec?.id], { events } = arrCat();
+  const it = (Array.isArray(v) && v.length ? v : spec?.default || [])[0];
+  return events.find(e => e.id === it?.ev);
+}
+function arrWhere(ev) {
+  const { cat, areas } = arrCat(), a = areas[ev.area];
+  if (cat.event?.where) return cat.event.where;      // 游戏 A：目录里直接写游戏里的路径
+  return a && CARD[a.card] ? `${CARD[a.card].name} › ${a.tab || a.name}` : "";
+}
+function arrCard() {
+  if (!arrSpec()) return "";
+  const { cat } = arrCat(), ev = arrNow(), a = ev && arrCat().areas[ev.area];
+  const pic = evArt(ev) || (cat.art ? evArt({ art: cat.art, name: cat.event?.name || "" }) : "") || (a?.icon ? gi(a.icon, a.card) : gi("hourglass", "event"));
+  const name = ev ? [cat.event?.name, ev.label, ev.name].filter(Boolean).join(" · ") : "还没选";
+  const info = (cat.info || []).map(i => `<div class="arr-one arr-info">${i.art ? evArt(i) : ""}<span class="t"><b>${esc(i.name)}</b></span></div>`).join("");
+  return `<article class="slot"><div class="arr-one">${pic}
+      <span class="t"><small>${withIcons(cat.title || "降临的体力花在")}</small><b>${esc(name)}</b></span>
+      <span class="arr-btns"><button type="button" class="small" id="arr-change">换一个</button></span></div>${info}</article>`;
+}
+function modeSwitch(st) {
+  const manual = st.mode === "manual", n = (st.plan || []).length;
+  return `<div class="mode-sw" role="group" aria-label="运行方式">
+    <button type="button" data-mode="schedule" aria-pressed="${!manual}"><b>定时</b><small>每天自动${manual ? "" : ` ${n} 次`}</small></button>
+    <button type="button" data-mode="manual" aria-pressed="${manual}"><b>手动</b><small>自己点「开始」</small></button></div>`;
+}
+function manualOpts(st) {     // 手动模式才有的选项（游戏 A：手动时用不用药水），放在任务页最上面
+  const opts = lastSpec.filter(o => o.manual && o.type === "bool");
+  if (st.mode !== "manual" || !opts.length) return "";
+  return `<article class="slot">${opts.map(o => `<label class="opt-line" style="padding:12px 14px"><input type="checkbox" data-opt-bool="${esc(o.id)}" ${lastOptions[o.id] ? "checked" : ""}>${esc(o.name)}</label>`).join("")}</article>`;
+}
+async function saveOpt(id, value) {
+  const d = await post("/api/options", { values: { [id]: value } });
+  if (d) { lastOptions = d.options; planKey = ""; rerender(); }
+}
+function openArr() {
+  const { cat, areas, events } = arrCat(), cur = arrNow();
+  $("arr-title").innerHTML = withIcons(cat.pick_title || "降临的体力花在哪");
+  $("arr-pick").innerHTML = events.map(e => { const a = areas[e.area]; return a && a.pick !== false ? `<button type="button" class="${e.art ? "has-art" : a.icon ? "" : "no-icon"}" data-arr-ev="${esc(e.id)}" aria-pressed="${cur?.id === e.id}">
+    ${evArt(e) || (a.icon ? gi(a.icon, a.card) : "")}<b>${esc(e.label || e.name)}</b><small>${e.label ? `${esc(e.name)} · ` : ""}${e.cost ? withIcons(`每次 ${e.cost} 精力`) : esc(arrWhere(e))}</small>${tokenLine(e)}${e.note ? `<small class="arr-note">${esc(e.note)}</small>` : ""}</button>` : ""; }).join("");
+  $("arr-dialog").showModal();
+}
+$("arr-pick").addEventListener("click", async e => {
+  const id = e.target.closest("[data-arr-ev]")?.dataset.arrEv, ev = arrCat().events.find(x => x.id === id);
+  if (!ev) return;
+  await saveOpt(arrSpec().id, [{ ev: ev.id, stage: (ev.stages || []).length, times: 0, down: true }]);   // 自动最高一关，体力不够往下降
+  $("arr-dialog").close();
+});
+$("arr-cancel").onclick = () => $("arr-dialog").close();
+// 选项控件（加减、勾、填字、换降临）在任务页和底部弹层里都有：事件挂在整页上
+document.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b || !b.closest("#plan, #item-sheet")) return;
+  if (b.id === "arr-change") openArr();
+  else if (b.dataset.dia) {
+    const o = lastSpec.find(x => x.id === b.dataset.dia), v = Number(lastOptions[o.id] ?? o.default ?? 0);
+    const nv = Math.max(0, Math.min(o.max ?? 99, v + Number(b.dataset.step)));
+    if (nv !== v) saveOpt(o.id, nv);
+  }
+});
+document.addEventListener("change", e => {
+  const x = e.target;
+  if (!x.closest?.("#plan, #item-sheet")) return;
+  if (x.dataset.optBool) saveOpt(x.dataset.optBool, x.checked);
+  else if (x.dataset.optText) saveOpt(x.dataset.optText, x.value);
+});
+async function switchMode(mode) {
+  if (running) return toast("正在运行，停下来再切");
+  if (mode === "manual" && !confirm("改成手动：以后不会到点自动运行，要你自己去「任务」页点「开始」。")) return;
+  if (await post("/api/mode", { mode })) { planKey = ""; schedKey = ""; poll(); }
+}
+// ---- 任务页（用户 2026-12-04 的配置栏；2026-12-11 学 MaaEnd：行尾 › 打开底部弹层看说明、改选项、只跑这一项）----
+const catOpen = new Set();   // 哪些大类点开了（重画时保留）
+function itemSegs(it) { return [...new Set((it.do || []).map(d => d.split(".")[0]))]; }
+function itemTimes(it, plan) { const segs = itemSegs(it); return plan.filter(p => p.segments.some(x => segs.includes(x))).map(p => p.time); }
+function itemsOff() { return new Set(lastState?.items_off || []); }
+function itemUnsup(it) {      // 这一项要用到的段全都还没写（tasks.py 的 HANDLERS 里没有）＝不支持
+  const segs = itemSegs(it), known = Object.fromEntries((lastState?.segments || []).map(s => [s.id, s]));
+  return segs.length > 0 && segs.every(id => known[id]?.implemented === false);
+}
+function optCtl(id) {      // 小项的选项：plan＝选关卡片，int＝加减，bool＝勾，其余＝填字
+  const o = lastSpec.find(x => x.id === id);
+  if (!o) return "";
+  const v = lastOptions[o.id] ?? o.default;
+  if (o.type === "plan") return arrCard();
+  if (o.type === "int") {
+    const n = Number(v ?? 0), max = o.max ?? 99;
+    return `<div class="dia-row"><span class="t"><b>${withIcons(o.name)}</b>${o.diamond ? `<small class="dia-warn">${withIcons("需要花费钻石")}</small>` : ""}</span>
+      <div class="stepper"><button type="button" data-dia="${esc(o.id)}" data-step="-1" ${n <= 0 ? "disabled" : ""} aria-label="${esc(o.name)}减一">−</button>
+        <output class="${n ? "" : "zero"}">${n ? `${n} ${esc(o.unit || "次")}` : esc(o.zero || "不买")}</output>
+        <button type="button" data-dia="${esc(o.id)}" data-step="1" ${n >= max ? "disabled" : ""} aria-label="${esc(o.name)}加一">+</button></div></div>`;
+  }
+  if (o.type === "bool") return `<label class="opt-line"><input type="checkbox" data-opt-bool="${esc(o.id)}" ${v ? "checked" : ""}>${esc(o.name)}</label>`;
+  return `<label class="opt-text"><span>${esc(o.name)}</span><input type="text" data-opt-text="${esc(o.id)}" value="${esc(v ?? "")}" enterkeyhint="done"></label>`;
+}
+function shotsCard(st) {      // 每轮道具前后对比（用户 2026-12-04）
+  const o = lastSpec.find(x => x.card === "shots");
+  if (!o) return "";
+  const on = !!(lastOptions[o.id] ?? o.default);
+  return `<article class="slot shots-card">
+    <label class="opt-line"><input type="checkbox" data-opt-bool="${esc(o.id)}" ${on ? "checked" : ""}><b>${esc(o.name)}</b></label>
+  </article>`;
+}
+function catCards(st) {
+  const cats = st.categories || [], off = itemsOff(), plan = st.mode === "manual" ? [] : (st.plan || []);
+  if (!cats.length) return `<div class="empty"><b>这个游戏还没有可勾的任务</b></div>`;
+  return `<div class="cats">` + cats.map(c => {
+    const keys = c.items.map(i => `${c.id}/${i.id}`), on = keys.filter(k => !off.has(k)).length;
+    const open = catOpen.has(c.id);
+    const times = [...new Set(c.items.filter(i => !off.has(`${c.id}/${i.id}`)).flatMap(i => itemTimes(i, plan)))].sort();
+    return `<section class="cat ${open ? "open" : ""} ${on ? "" : "none"}" data-cat-box="${esc(c.id)}">
+      <div class="cat-head">
+        <input type="checkbox" data-cat="${esc(c.id)}" ${on === keys.length ? "checked" : ""} data-mixed="${on > 0 && on < keys.length}" aria-label="${esc(c.name)}：全做 / 全不做">
+        <button type="button" class="cat-btn" data-cat-open="${esc(c.id)}" aria-expanded="${open}">
+          <b>${esc(c.name)}</b><span class="cat-n">${on ? `${on} / ${keys.length}` : "不做"}</span><span class="cat-when">${esc(times.join(" · "))}</span></button>
+      </div>
+      ${open ? `<ul class="items">${c.items.map(i => {
+        const k = `${c.id}/${i.id}`, ck = !off.has(k), unsup = itemUnsup(i);
+        return `<li class="${ck ? "" : "skip"} ${unsup ? "unsup" : ""}"><label class="irow"><input type="checkbox" data-item="${esc(k)}" ${ck && !unsup ? "checked" : ""} ${unsup ? "disabled" : ""}>
+          <span class="nm">${esc(i.name)}${unsup ? `<small class="unsup-why">不支持该任务</small>` : i.tip ? `<small class="tip">${esc(i.tip)}</small>` : ""}</span>
+          <span class="when">${unsup ? "" : ck ? esc(itemTimes(i, plan).join(" · ")) : "不做"}</span>
+          <button type="button" class="more" data-sheet="${esc(k)}" aria-label="「${esc(i.name)}」的说明和选项">›</button></label></li>`;
+      }).join("")}</ul>` : ""}
+    </section>`;
+  }).join("") + `</div>`;
+}
+function renderPlan(st) {
+  if ($("v-tasks").hidden) return;
+  const reachable = st.device.connected || st.device.asleep;
+  const key = JSON.stringify([st.categories, st.items_off, st.segments.map(s => [s.id, s.implemented]), lastOptions, st.mode, st.plan, [...catOpen]]) + running + reachable;
+  if (key === planKey) return;
+  planKey = key;
+  const box = $("plan"), sc = $("v-tasks"), top = sc.scrollTop;
+  box.innerHTML = manualOpts(st) + catCards(st) + shotsCard(st);
+  for (const x of box.querySelectorAll('input[data-mixed="true"]')) x.indeterminate = true;
+  sc.scrollTop = top;
+}
+async function saveItems(off) {
+  const d = await post("/api/items", { off: [...off] });
+  if (d && lastState) { lastState.items_off = d.items_off; lastState.schedule = d.schedule; dayKey = ""; }
+  planKey = ""; schedKey = "";
+  rerender();
+}
+$("plan").addEventListener("change", e => {
+  const x = e.target, cats = lastState?.categories || [];
+  if (x.dataset.item) {
+    const off = itemsOff();
+    x.checked ? off.delete(x.dataset.item) : off.add(x.dataset.item);
+    saveItems(off);
+  } else if (x.dataset.cat) {
+    const c = cats.find(c => c.id === x.dataset.cat), off = itemsOff();
+    for (const i of c?.items || []) if (!itemUnsup(i)) x.checked ? off.delete(`${c.id}/${i.id}`) : off.add(`${c.id}/${i.id}`);
+    saveItems(off);
+  }
+});
+$("plan").addEventListener("click", e => {
+  const more = e.target.closest("[data-sheet]");
+  if (more) { e.preventDefault(); openSheet(more.dataset.sheet); return; }
+  const id = e.target.closest("[data-cat-open]")?.dataset.catOpen;
+  if (!id) return;
+  catOpen.has(id) ? catOpen.delete(id) : catOpen.add(id);
+  planKey = "";
+  rerender();
+});
+// ---- 底部弹层：一项任务的说明（默认收起）、选项、只跑这一项（学 MaaEnd 的任务详情）----
+let sheetKey = "";
+function sheetItem() {
+  const [cid, iid] = sheetKey.split("/"), c = (lastState?.categories || []).find(x => x.id === cid);
+  return c && { c, i: c.items.find(x => x.id === iid) };
+}
+function openSheet(key) {
+  sheetKey = key;
+  if (!sheetItem()?.i) return;
+  renderSheet();
+  $("item-sheet").showModal();
+}
+function renderSheet() {
+  const hit = sheetItem();
+  if (!hit?.i) { $("item-sheet").close(); return; }
+  const { c, i } = hit, unsup = itemUnsup(i), reachable = !!lastState && (lastState.device.connected || lastState.device.asleep);
+  const segs = itemSegs(i).filter(id => lastSegs.find(g => g.id === id)?.implemented !== false);
+  const on = !itemsOff().has(sheetKey);
+  $("sheet-title").textContent = i.name;
+  const desc = [i.hint, i.tip].filter(Boolean);
+  const active = document.activeElement, keepId = active?.closest("#sheet-body") && (active.dataset.optText || "");
+  $("sheet-body").innerHTML = `
+    <details class="desc"><summary>任务说明</summary>
+      ${desc.length ? "" : `<p>${esc(c.name)} · ${esc(i.name)}</p>`}${i.hint ? `<p>${esc(i.hint)}</p>` : ""}${i.tip ? `<p class="tip">${esc(i.tip)}</p>` : ""}
+      ${unsup ? `<p class="tip">这一项还不支持自动做。</p>` : ""}</details>
+    ${i.opts?.length ? `<div class="item-opts">${i.opts.map(optCtl).join("")}</div>` : ""}`;
+  if (keepId) $("sheet-body").querySelector(`[data-opt-text="${CSS.escape(keepId)}"]`)?.focus();
+  const can = !unsup && !running && reachable && segs.length;
+  $("sheet-foot").innerHTML = `<button type="button" class="primary" id="sheet-run" ${can ? "" : "disabled"}>只跑这一项</button>
+    <small>${unsup ? "不支持该任务" : !reachable ? `${esc(DEV)}未连接` : running ? "正在运行，停下来再跑" : on ? "同一段里勾着的其他项也会一起做" : "这一项现在没勾，只跑这一次"}</small>`;
+}
+$("sheet-close").onclick = () => $("item-sheet").close();
+$("item-sheet").addEventListener("click", e => { if (e.target === $("item-sheet")) $("item-sheet").close(); });
+$("sheet-foot").addEventListener("click", async e => {
+  if (e.target.id !== "sheet-run") return;
+  const { i } = sheetItem() || {};
+  const segs = itemSegs(i || {}).filter(id => lastSegs.find(g => g.id === id)?.implemented !== false);
+  if (!segs.length) return;
+  $("item-sheet").close();
+  opened.clear();
+  if (await post("/api/start", { segments: segs.includes("boot") ? segs : ["boot", ...segs], label: `单项 ${i.name}` })) { showView("home"); poll(); }
+});
+// ---- 底栏：开始 / 停止 + 快捷选项 ----
+function soonestSlot(st) {
+  const nowSec = st.now || Date.now() / 1000, list = st.schedule || [];
+  return list.reduce((a, p) => !a || nextRun(p.time, nowSec).wait < nextRun(a.time, nowSec).wait ? p : a, null);
+}
+function goPlan(st) {         // 「开始」跑什么：手动模式＝做完今天；定时模式＝提前跑下一次
+  const slot = st.mode === "manual" ? (st.schedule || [])[0] : soonestSlot(st);
+  if (!slot) return null;
+  const segs = slot.segments.filter(x => lastSegs.find(g => g.id === x)?.implemented !== false);
+  return { slot, segs, manual: st.mode === "manual" };
+}
+function renderActbar(st, reachable) {
+  const b = $("go"), g = goPlan(st);
+  if (running) {
+    b.className = "go-btn stop"; b.disabled = false;
+    b.innerHTML = `停止<small>${esc(st.label || "手动")} · ${esc(st.message || "")}</small>`;
+    return;
+  }
+  b.className = "primary go-btn";
+  const ok = reachable && g && g.segs.some(x => x !== "boot");
+  b.disabled = !ok;
+  b.innerHTML = `开始<small>${!reachable ? `${esc(DEV)}未连接` : !g ? "没有要做的" : g.manual ? "做完今天还没做的" : `提前跑 ${esc(g.slot.time)} 这次`}</small>`;
+}
+$("go").onclick = async () => {
+  if (running) { post("/api/stop"); return; }
+  const st = lastState, g = st && goPlan(st);
+  if (!g) return;
+  const nameOf = x => lastSegs.find(s => s.id === x)?.name || x;
+  if (!g.manual && !confirm(`现在开始 ${g.slot.time} 这次：\n${g.segs.filter(x => x !== "boot").map(nameOf).join("、")}`)) return;
+  opened.clear();
+  const body = g.manual ? { segments: g.slot.segments, label: "一键", slot: g.slot.id }
+    : { segments: g.segs.includes("boot") ? g.segs : ["boot", ...g.segs], label: `${g.slot.time} 手动`, slot: g.slot.id };
+  if (await post("/api/start", body)) { showView("home"); poll(); }
+};
+function quickItems() {
+  const st = lastState || {}, out = [];
+  const reachable = st.device && (st.device.connected || st.device.asleep);
+  if (st.virtual_display && st.handed_over && !running) out.push(["giveback", "交还", "把游戏搬回后台屏幕，接着做没做完的"]);
+  else if (st.virtual_display) out.push(["takeover", "接管", running ? `停掉自动操作，把游戏原样搬到${DEV}屏幕上自己玩` : "运行中才能接管", !running]);
+  if (st.pending) out.push(["resume", "继续未完成", (st.pending.segments || []).map(s => s.name).join("、"), running || !reachable]);
+  if (freeOpts().length) out.push(["opts", "运行选项", "不归哪一项任务管的选项", running]);
+  out.push(["sep"], ["reload", "重新加载页面", "页面卡住、显示不对时用"]);
+  return out;
+}
+function closeQuick() { $("quick").hidden = true; $("quick-btn").setAttribute("aria-expanded", "false"); }
+$("quick-btn").onclick = () => {
+  if (!$("quick").hidden) return closeQuick();
+  $("quick").innerHTML = quickItems().map(([id, name, sub, dis]) => id === "sep" ? `<div class="q-sep" role="separator"></div>`
+    : `<button type="button" role="menuitem" data-q="${id}" ${dis ? "disabled" : ""}><span>${esc(name)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</button>`).join("");
+  $("quick").hidden = false; $("quick-btn").setAttribute("aria-expanded", "true");
+};
+document.addEventListener("click", e => { if (!$("quick").hidden && !e.target.closest(".quick-wrap")) closeQuick(); });
+$("quick").addEventListener("click", e => {
+  const q = e.target.closest("[data-q]")?.dataset.q;
+  if (!q) return;
+  closeQuick();
+  if (q === "takeover") post("/api/takeover");
+  else if (q === "giveback") post("/api/giveback");
+  else if (q === "resume") { opened.clear(); post("/api/resume").then(r => r && showView("home")); }
+  else if (q === "opts") $("opt-open").click();
+  else if (q === "reload") location.reload();
+});
+// ---- 定时页：定时 / 手动、每天运行时间（时间可改）、环境检查、暂停全部 ----
+let schedKey = "";
+function timeCards(st, reachable) {     // 程序排好的：每次登录做哪些（只看；要改回任务页勾），时间可改
+  const plan = st.plan || [], eff = st.schedule || [], nowSec = st.now || Date.now() / 1000;
+  const cats = st.categories || [], off = itemsOff();
+  const seg = Object.fromEntries(st.segments.map(s => [s.id, s]));
+  const items = plan.map(p => ({ p, n: nextRun(p.time, nowSec) }));
+  const soonest = items.length ? items.reduce((a, b) => b.n.wait < a.n.wait ? b : a).p.id : "";
+  if (!items.length) return emptyBox("暂无定时规则", "这个游戏没有写每天几点跑");
+  const paused = !!st.paused;
+  return `<h2 class="sec">每天运行时间 · 程序自动排</h2>` + items.map(({ p, n }, i) => {
+    const e = eff.find(x => x.id === p.id) || p, segs = new Set(e.segments), next = p.id === soonest && !paused;
+    const lines = cats.map(c => ({ c, its: c.items.filter(it => !off.has(`${c.id}/${it.id}`) && itemSegs(it).some(x => segs.has(x))) })).filter(x => x.its.length);
+    const doable = e.segments.filter(id => seg[id]?.implemented !== false);
+    const cnt = lines.reduce((s, x) => s + x.its.length, 0);
+    return `<article class="slot time-card ${next ? "next" : ""}">
+      <div class="slot-head">
+        <div class="slot-time"><span class="ptime"><input type="time" required value="${esc(p.time)}" data-ptime="${esc(p.id)}" aria-label="第 ${i + 1} 次运行时间" title="点击修改">
+          <button type="button" class="small" data-ptime-save="${esc(p.id)}" hidden>保存</button></span>
+          <small>第 ${i + 1} 次${p.default && p.default !== p.time ? ` · 默认 ${esc(p.default)}` : ""}</small></div>
+        <span class="slot-state ${next ? "st-next" : "st-todo"}">${paused ? "已暂停" : `${next ? "下一次 · " : `${n.day} · `}${hm(n.wait)}`}</span>
+        <span class="slot-frac">${cnt ? `${cnt} 项` : "不跑"}</span>
+        <span class="slot-name sum-cats">${lines.length ? lines.map(x => esc(x.c.name)).join(" · ") : "这次没有要做的，不登录"}</span>
+      </div>
+      <div class="slot-foot">${p.default && p.default !== p.time ? `<button type="button" class="small" data-ptime-reset="${esc(p.id)}">恢复 ${esc(p.default)}</button>` : ""}<button type="button" class="small" data-plan-now="${esc(p.id)}"
+        ${running || !reachable || doable.filter(x => x !== "boot").length === 0 ? "disabled" : ""} ${reachable ? "" : `title="${DEV}未连接"`}>开始</button></div>
+    </article>`;
+  }).join("");
+}
+const CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+function emptyBox(title, sub, btn = "") {
+  return `<div class="empty">${CLOCK_SVG}<b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}${btn}</div>`;
+}
+function renderSched(st) {
+  if ($("v-sched").hidden || planDirty) return;
+  const nowSec = st.now || Date.now() / 1000, reachable = st.device.connected || st.device.asleep;
+  const key = JSON.stringify([st.plan, st.schedule, st.categories, st.items_off, st.segments.map(s => [s.id, s.implemented]), st.mode, st.paused]) + running + reachable + Math.floor(nowSec / 60);
+  if (key === schedKey) return;
+  schedKey = key;
+  const manual = st.mode === "manual";
+  const pausedBar = st.paused ? `<div class="paused-bar"><b>全部定时已暂停</b><span>所有游戏到点都不会自动运行，重启后也一样</span><button type="button" class="small primary" data-unpause>恢复</button></div>` : "";
+  const body = manual ? emptyBox("手动模式：不会到点自动运行", "要跑时去「任务」页点「开始」", `<button type="button" class="small primary" data-mode="schedule">改回定时</button>`)
+    : timeCards(st, reachable);
+  const box = $("sched"), sc = $("v-sched"), top = sc.scrollTop;
+  box.innerHTML = pausedBar + modeSwitch(st) + body;
+  sc.scrollTop = top;
+}
+function renderPause(st) {
+  const b = $("pause-all"), on = !!st.paused;
+  b.classList.toggle("on", on);
+  b.textContent = on ? "恢复定时" : "暂停全部";
+}
+async function setPaused(on) {
+  if (on && !confirm("暂停全部定时？\n所有游戏到点都不会自动运行（手机重启后也保持暂停），直到你再点「恢复定时」。正在跑的这一轮不受影响。")) return;
+  const d = await post("/api/pause", { paused: on });
+  if (d && lastState) { lastState.paused = d.paused; schedKey = ""; rerender(); toast(on ? "已暂停全部定时" : "已恢复定时"); }
+  poll();
+}
+$("pause-all").onclick = () => setPaused(!lastState?.paused);
+$("sched").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.unpause !== undefined) setPaused(false);
+  else if (b.dataset.mode && b.getAttribute("aria-pressed") !== "true") switchMode(b.dataset.mode);
+});
+// 环境检查（手机上才有，引擎是 shell 身份，查和修都不用改 App）：有问题的一项一行 +「去修复」；都好就一行「全部正常」
+let envData = null, envTimer = 0;
+async function loadEnv() {
+  clearTimeout(envTimer);
+  if ($("v-sched").hidden || document.hidden) return;
+  try { const r = await fetchT("/api/env", 15000); if (r.ok) { envData = await r.json(); renderEnv(); } } catch {}
+  envTimer = setTimeout(loadEnv, 30000);
+}
+function renderEnv() {
+  const d = envData, box = $("env");
+  if (!d?.supported) { box.innerHTML = ""; return; }
+  const bad = (d.checks || []).filter(c => !c.ok);
+  if (d.error) { box.innerHTML = `<section class="group env"><h3>调度环境检查</h3><div class="srow"><span class="t"><small>查不了：${esc(d.error)}</small></span></div></section>`; return; }
+  box.innerHTML = !bad.length ? `<section class="group env ok"><h3>调度环境检查 · 全部正常</h3></section>`
+    : `<section class="group env"><h3>调度环境检查</h3>${bad.map(c => `<div class="srow"><span class="t"><b>${esc(c.name)}</b><small>${esc(c.why)}</small></span>
+        ${c.fix ? `<button type="button" data-env-fix="${esc(c.id)}">${esc(c.fix)}</button>` : ""}</div>`).join("")}</section>`;
+}
+$("env").addEventListener("click", async e => {
+  const id = e.target.closest("[data-env-fix]")?.dataset.envFix;
+  if (!id) return;
+  e.target.disabled = true;
+  const d = await post("/api/env/fix", { id });
+  if (d) { toast(d.message); envData = { ...envData, checks: d.checks }; renderEnv(); }
+  if (id === "shizuku") setTimeout(loadEnv, 5000);
+});
+$("sched").addEventListener("input", e => {
+  const id = e.target.dataset.ptime;
+  if (!id) return;
+  planDirty = true;
+  const btn = $("sched").querySelector(`[data-ptime-save="${CSS.escape(id)}"]`);
+  btn.hidden = false;
+  btn.disabled = !e.target.value;
+});
+$("sched").addEventListener("focusin", e => { if (e.target.dataset.ptime) planDirty = true; });
+$("sched").addEventListener("focusout", e => {
+  const id = e.target.dataset.ptime;
+  if (id && $("sched").querySelector(`[data-ptime-save="${CSS.escape(id)}"]`)?.hidden) planDirty = false;
+});
+$("sched").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.dataset.ptime) $("sched").querySelector(`[data-ptime-save="${CSS.escape(e.target.dataset.ptime)}"]`)?.click();
+  if (e.key === "Escape" && e.target.dataset.ptime) { planDirty = false; schedKey = ""; rerender(); }
+});
+function unsavedTimes() {   // time boxes changed but not saved: [{slot, from, time}]
+  return [...$("sched").querySelectorAll("input[data-ptime]")].map(x => ({ slot: x.dataset.ptime, time: x.value,
+    from: lastState?.plan.find(p => p.id === x.dataset.ptime)?.time })).filter(u => u.time && u.from && u.time !== u.from);
+}
+function askUnsaved(list) {
+  const dlg = $("unsaved-dialog");
+  $("unsaved-msg").textContent = `${lastState?.game || ""} 的运行时间改了还没保存：${list.map(u => `${u.from} → ${u.time}`).join("、")}。`;
+  dlg.returnValue = "";
+  dlg.showModal();
+  return new Promise(ok => dlg.addEventListener("close", () => ok(dlg.returnValue || "cancel"), { once: true }));
+}
+async function saveTime(slot, time) {
+  const btns = $("sched").querySelectorAll("[data-ptime-save], [data-ptime-reset]");
+  btns.forEach(b => b.disabled = true);
+  const r = await fetch("/api/slot_time", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slot, time }) }).catch(() => null);
+  const d = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok) toast(d.error || "后台已断开，请从桌面重新打开");
+  else toast(`已改为每天 ${time}`);
+  if (d.schedule && lastState) { lastState.schedule = d.schedule; lastState.plan = d.plan; dayKey = ""; }
+  planDirty = false; schedKey = "";
+  rerender();
+  return !!r?.ok;
+}
+$("sched").addEventListener("click", async e => {
+  const save = e.target.closest("[data-ptime-save]")?.dataset.ptimeSave;
+  if (save) {
+    const time = $("sched").querySelector(`[data-ptime="${CSS.escape(save)}"]`).value;
+    if (time) saveTime(save, time);
+    return;
+  }
+  const reset = lastState?.plan.find(x => x.id === e.target.closest("[data-ptime-reset]")?.dataset.ptimeReset);
+  if (reset) { saveTime(reset.id, reset.default); return; }
+  const id = e.target.closest("[data-plan-now]")?.dataset.planNow;
+  const p = lastState?.schedule.find(x => x.id === id);
+  if (!p) return;
+  const nameOf = x => lastSegs.find(g => g.id === x)?.name || x;
+  const segs = p.segments.filter(x => lastSegs.find(g => g.id === x)?.implemented !== false);
+  if (!confirm(`现在开始 ${p.time} 这次：\n${segs.filter(x => x !== "boot").map(nameOf).join("、")}`)) return;
+  opened.clear();
+  if (await post("/api/start", { segments: segs.includes("boot") ? segs : ["boot", ...segs], label: `${p.time} 手动`, slot: p.id })) showView("home");
+});
+// ---- 设置页 ----
+function renderVer(st) {
+  const av = androidAppVer();
+  const v = av?.versionName ? `v${av.versionName}${av.versionCode ? `（${av.versionCode}）` : ""}` : st.app_version ? `v${st.app_version.split("@")[0]}` : "—";
+  if ($("set-ver").textContent !== v) $("set-ver").textContent = v;
+}
+function renderSettings() {
+  let scheme = "";
+  try { scheme = localStorage.getItem("gp-scheme") || ""; } catch {}
+  for (const b of $("scheme-seg").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.scheme === scheme);
+  $("pv-on").checked = PV.on;
+  for (const b of $("pv-w").querySelectorAll("button")) b.setAttribute("aria-pressed", +b.dataset.v === PV.w);
+  for (const b of $("pv-fps").querySelectorAll("button")) b.setAttribute("aria-pressed", +b.dataset.v === PV.fps);
+}
+$("scheme-seg").addEventListener("click", e => {
+  const b = e.target.closest("[data-scheme]");
+  if (!b) return;
+  const v = b.dataset.scheme;
+  try { v ? localStorage.setItem("gp-scheme", v) : localStorage.removeItem("gp-scheme"); } catch {}
+  schemeMeta.content = v || "light dark";
+  syncThemeColor();
+  renderSettings();
+});
+$("guide-open2").onclick = () => guideOpen(false);
+// ---- 实时画面小窗（用户 2026-12-11：学 MaaEnd，设置里开关，默认关；只在首页、页面在前台、正在运行时才取画面）----
+const PV = { on: false, w: 854, fps: 2 };
+try { Object.assign(PV, JSON.parse(localStorage.getItem("gp-preview") || "{}")); } catch {}
+function savePV() { try { localStorage.setItem("gp-preview", JSON.stringify(PV)); } catch {} renderSettings(); pvTick(); }
+$("pv-on").onchange = e => { PV.on = e.target.checked; savePV(); };
+$("pv-w").addEventListener("click", e => { const v = +e.target.closest("[data-v]")?.dataset.v; if (v) { PV.w = v; savePV(); } });
+$("pv-fps").addEventListener("click", e => { const v = +e.target.closest("[data-v]")?.dataset.v; if (v) { PV.fps = v; savePV(); } });
+let pvTimer = 0, pvBusy = false, pvUrl = "";
+function pvWanted() { return PV.on && curView === "home" && !document.hidden && running; }
+function pvTick() {
+  $("preview").hidden = !PV.on;
+  const live = pvWanted();
+  $("pv-state").textContent = !live ? "待机" : "运行中";
+  $("pv-state").classList.toggle("live", live);
+  if (!live) {
+    clearTimeout(pvTimer); pvTimer = 0;
+    if (pvUrl && !running) { $("pv-img").removeAttribute("src"); URL.revokeObjectURL(pvUrl); pvUrl = ""; }
+    return;
+  }
+  if (!pvTimer && !pvBusy) pvFetch();
+}
+async function pvFetch() {
+  pvTimer = 0;
+  if (!pvWanted()) return;
+  pvBusy = true;
+  const t0 = performance.now();
+  try {
+    const r = await fetchT(`/api/frame.jpg?w=${PV.w}`, 5000);
+    if (r.status === 200 && pvWanted()) {
+      const url = URL.createObjectURL(await r.blob()), old = pvUrl;
+      $("pv-img").src = pvUrl = url;
+      if (old) URL.revokeObjectURL(old);
+    }
+  } catch {}
+  pvBusy = false;
+  if (pvWanted()) pvTimer = setTimeout(pvFetch, Math.max(50, 1000 / PV.fps - (performance.now() - t0)));
+}
+document.addEventListener("visibilitychange", pvTick);
+let dayReq = 0;   // only the newest request may draw or set the next timer (old ones used to come back late and pile up timers)
+// ---- 历史记录留多久 / 手动删（用户 2026-12-07）：每一轮的日志、截图、故障包都在 runs/<开跑时刻>/，越积越多 ----
+let keepInfo = null;
+const mb = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1048576)) + " MB";
+function renderKeep() {
+  const k = keepInfo, d = dayData, box = $("keep-box");
+  if (!k) { box.innerHTML = ""; return; }
+  const dayName = d ? (d.is_today ? "今天" : d.day.slice(5)) : "";
+  box.innerHTML = `<div class="keep-card">
+    <div class="keep-row"><small>${k.runs ? `留着 ${k.runs} 轮 · ${mb(k.bytes)} · 最早 ${esc(k.oldest.slice(5))}` : "还没有记录"}</small>
+      <select id="keep-days" aria-label="历史记录最多保存几天">${k.choices.map(n => `<option value="${n}" ${n === k.days ? "selected" : ""}>${n ? `最多留 ${n} 天` : "一直留着"}</option>`).join("")}</select></div>
+    <div class="keep-row keep-del">
+      <button type="button" class="small" data-keep-del="day" ${d?.runs.length ? "" : "disabled"}>删除${esc(dayName)}的记录</button>
+      <button type="button" class="small" data-keep-del="all" ${k.runs ? "" : "disabled"}>删除 ${esc(lastState?.game || "这个游戏")} 全部记录</button></div>
+  </div>`;
+}
+async function loadKeep() {
+  try { const r = await fetchT("/api/history", 20000); if (r.ok) { keepInfo = await r.json(); renderKeep(); } } catch {}
+}
+async function keepDone(d, what) {
+  if (!d) return;
+  keepInfo = d; renderKeep();
+  toast(d.deleted ? `${what}：删了 ${d.deleted} 轮` : `${what}：没有要删的`);
+  dayKey = ""; loadDay();
+}
+$("keep-box").addEventListener("change", async e => {
+  if (e.target.id !== "keep-days") return;
+  const n = +e.target.value;
+  if (n && !confirm(`历史记录最多留 ${n} 天？\n超过 ${n} 天的运行记录（日志、截图、故障包、道具前后对比）现在就会删掉，以后也每天自动删，删了找不回来。两个游戏都算。`)) { renderKeep(); return; }
+  keepDone(await post("/api/history/keep", { days: n }), n ? `最多留 ${n} 天` : "一直留着");
+});
+$("keep-box").addEventListener("click", async e => {
+  const how = e.target.closest("[data-keep-del]")?.dataset.keepDel, d = dayData, game = lastState?.game || "这个游戏";
+  if (!how || !d) return;
+  const what = how === "day" ? `${game} ${d.is_today ? "今天" : d.day.slice(5)}（${d.runs.length} 轮）` : `${game} 的全部`;
+  if (!confirm(`删除 ${what}运行记录？\n日志、截图、故障包、道具前后对比一起删，删了找不回来${how === "day" && d.is_today ? "；今天做过的段在查阅栏里会变回「没做」（游戏里做过的不受影响）" : ""}。`)) return;
+  keepDone(await post("/api/history/delete", { day: how === "day" ? d.day : "" }), "已删除");
+});
+async function loadDay() {
+  clearTimeout(dayTimer);
+  const my = ++dayReq, gen = gameGen;
+  if (!$("v-home").hidden && !document.hidden && !lostAt) try {
+    const r = await fetchT("/api/day" + (viewDay ? "?day=" + viewDay : ""), 15000);
+    const d = r.ok ? await r.json() : null;
+    if (my !== dayReq) return;
+    if (d && gen === gameGen && (!wantGame || d.game_id === wantGame)) { dayData = d; renderDay(dayData); renderKeep(); }
+  } catch {}
+  if (my !== dayReq) return;
+  dayTimer = setTimeout(loadDay, running ? 2000 : 8000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadDay(); });
+
+let lostAt = 0, pollReq = 0, pollTimer = 0;
+async function poll() {
+  clearTimeout(pollTimer);
+  const my = ++pollReq, gen = gameGen;
+  try {
+    const st = await (await fetchT("/api/state")).json();
+    if (my !== pollReq) return;
+    lostAt = 0;
+    if (gen === gameGen && (!wantGame || st.game_id === wantGame)) { wantGame = ""; render(st); }
+  } catch {
+    if (my !== pollReq) return;
+    lostAt ||= Date.now();
+    $("st-title").textContent = "后台已断开"; $("st-title").className = "s-failed";
+    $("st-msg").textContent = "请从桌面重新打开";
+  }
+  pollTimer = setTimeout(poll, lostAt || quietWaitingNow ? 3000 : wantGame ? 150 : 700);
+}
+$("run-now").addEventListener("click", e => {
+  const b = e.target.closest("[data-fold]");
+  if (!b) return;
+  opened.set(b.dataset.fold, b.getAttribute("aria-expanded") !== "true");
+  rerender();
+  document.querySelector(`[data-fold="${b.dataset.fold}"]`)?.focus();
+});
+$("log-quiet").onchange = e => $("log").classList.toggle("quiet", e.target.checked);
+// 顶栏状态：在跑 → 哪一轮；手动模式 → 点了去「计划」页一键做完；定时 → 等下一轮几点
+function renderHdrState(st, reachable) {
+  const b = $("hdr-state"), n = st.power?.next_slot, manual = st.mode === "manual";
+  const steps = st.segments.filter(s => s.status !== "off").flatMap(s => s.steps).filter(t => t.status !== "off");
+  const fin = steps.filter(t => ["done", "skipped", "failed"].includes(t.status)).length;
+  let cls = "wait", text, tip = "";
+  if (st.status === "running") { cls = "run"; text = `运行中 · ${st.label || "手动"} · ${fin}/${steps.length} 步`; tip = "点开看进度和日志"; }
+  else if (!reachable) { cls = "bad"; text = DEV + "未连接"; }
+  else if (manual) { cls = "manual"; text = "手动模式 · 去点开始"; tip = "打开「任务」页"; }
+  else if (st.paused) { cls = "manual"; text = "定时已暂停"; tip = "打开「定时」页恢复"; }
+  else if (n) { text = `定时 · 等 ${n.time}${n.game && n.game !== st.game ? " " + n.game : ""}`; tip = "到点自动运行；要做什么在「任务」页勾"; }
+  else { cls = ""; text = "定时 · 今天没有了"; }
+  b.className = "hdr-state " + cls; b.textContent = text; b.title = tip; b.dataset.go = st.status === "running" ? "home" : manual ? "tasks" : st.paused ? "sched" : "";
+}
+$("hdr-state").onclick = e => {
+  const go = e.currentTarget.dataset.go;
+  if (go) { showView(go); if (go === "home") $("v-home").scrollTop = 0; }
+};
+// 正在做（用户 2026-12-10：面板不显示游戏画面）：原来放实时画面的地方，列这一项的每一步 + 最新一行日志
+let doingKey = "";
+function renderDoing(st) {
+  const box = $("doing");
+  if (!running) {
+    if (doingKey) { doingKey = ""; box.hidden = true; box.innerHTML = ""; }
+    return;
+  }
+  const seg = st.segments.find(s => s.status === "running");
+  if (!seg) return;                       // 两段之间：先留着刚做完的那段
+  const list = st.segments.filter(s => s.status !== "off"), steps = seg.steps.filter(t => t.status !== "off");
+  const last = st.log.at(-1)?.text || "", key = JSON.stringify([seg, last]);
+  if (key === doingKey) return;
+  doingKey = key;
+  box.hidden = false;
+  box.innerHTML = `<div class="dg-head"><b>正在做 · ${esc(seg.name)}</b><span>第 ${list.indexOf(seg) + 1} / ${list.length} 项</span></div>
+    ${steps.length ? `<ol>${steps.map(t => `<li class="s-${t.status}"><span>${esc(t.name)}${t.detail ? `<em>${esc(t.detail)}</em>` : ""}</span></li>`).join("")}</ol>` : ""}
+    ${last ? `<p class="dg-log">${esc(last)}</p>` : ""}`;
+}
+
+// ---- 新手指引（用户 2026-12-10：各卡片的「详情」都删了，说明改成这份指引）：第一次打开自动出现，随时能跳过、回上一步，顶栏「?」再看 ----
+const GUIDE_KEY = "gp-guide-1";
+const WARN_KEY = "gp-warn-ver";
+let warnAckVer = "", gWarnOnly = false;
+function currentWarnVer() {
+  const av = androidAppVer(), parts = [];
+  if (lastState?.app_version) parts.push(lastState.app_version);
+  if (av?.versionName || av?.versionCode) parts.push(`${av.versionName || ""}+${av.versionCode || 0}`);
+  return parts.join("|") || "0.1.0";
+}
+function warnNeed() {
+  const v = currentWarnVer();
+  if (warnAckVer === v) return false;
+  try { return localStorage.getItem(WARN_KEY) !== v; } catch { return true; }
+}
+function warnAccept() {
+  const v = currentWarnVer();
+  warnAckVer = v;
+  try { localStorage.setItem(WARN_KEY, v); } catch {}
+}
+function guideNotes() {        // 这个游戏要先知道的：flow.yaml 里写了 tip 的小项，和选关卡片的提醒
+  const out = [];
+  for (const c of lastState?.categories || []) for (const i of c.items || []) if (i.tip) out.push(`${i.name}：${i.tip}`);
+  for (const o of lastSpec) if (o.type === "plan" && o.catalog) out.push(o.catalog.tip || "活动换期后，新关卡需先手动通关一次才能自动扫");
+  return [...new Set(out)];
+}
+const isManual = () => lastState?.mode === "manual", hasLogins = () => isManual() || !!lastState?.plan?.length;
+const GUIDE = [
+  { warn: true, title: "使用前警告", text: () => `<div class="g-warn">
+      <p>本程序仅在手机/平板后台模拟点屏执行日常，不修改游戏本体和数据，但仍不能排除被官方检测并封禁账号的可能。</p>
+      <p>E 站游戏充值的保护等级较低，账号里有余额（Ecoin）时只需两步即可完成充值。故即使本程序在开发过程中从未出现过误触导致充值的情况，也无法完全排除后续因界面变动或识别异常出现误触的风险。</p>
+      <p>建议在使用本程序时不要在账号内留有余额（Ecoin）。若发生误触扣款，请第一时间联系官方申请退款，本程序概不负责。</p>
+    </div>${gWarnOnly ? "" : '<p class="g-sub">勾选同意后可继续查看界面指引（后续步骤可随时跳过），以后点顶栏「?」能重看。</p>'}` },
+  { sel: "#nav", title: "四个页面", text: "<p>首页：现在在跑什么、跑得怎么样，和最近 7 天的记录。</p><p>任务：勾要做的，点「开始」。</p><p>定时：每天几点自动跑。</p><p>设置：主题、实时画面、历史记录、更新。</p>" },
+  { sel: "#game-btn", title: "切换游戏", text: "点这里切换游戏。各游戏的勾选、定时和记录相互独立，运行中不能切换。" },
+  { sel: "#hdr-state", title: "运行状态",
+    text: () => `显示当前运行状态、下次定时，或${esc(DEV)}是否在线，点一下可直接跳到对应页面。旁边是北京时间和倒计时。` },
+  { tab: "tasks", sel: "#plan .cats", title: "任务", text: () => {
+      const n = guideNotes();
+      return `<p>展开分类勾选要做的项，勾选的会自动排进每天的各次定时。点行尾「›」看这一项的说明、改次数和关卡，也能只跑这一项。涉及花钻的选项默认都是 0。</p>${n.length ? `<p>当前游戏注意事项：</p><ul>${n.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}`;
+    } },
+  { tab: "tasks", sel: "#plan .shots-card", when: () => lastSpec.some(o => o.card === "shots"), title: "道具前后对比",
+    text: "开启后，每轮前后会自动统计一次资源数量变化（单轮约多花 1–3 分钟），结果在「首页」对应那次运行的卡片里展开查看。只记录数值。" },
+  { tab: "tasks", sel: "#go", title: "开始 / 停止",
+    text: () => `<p>${isManual() ? "手动模式：点「开始」按顺序做完今天还没做的。" : "定时模式：点「开始」把下一次定时提前到现在跑。"}运行中这个按钮变成「停止」。当天已完成的会自动跳过，不会重复消耗体力或次数。</p><p>「快捷选项」里有接管（把游戏搬到${esc(DEV)}屏幕上自己玩）、交还、继续未完成。</p>` },
+  { tab: "tasks", sel: "#log-toggle", title: "日志", text: "点「日志」在这一页展开运行日志，再点收起。" },
+  { tab: "sched", sel: "#sched .mode-sw", title: "定时 / 手动",
+    text: "<p>定时：每天到点自动运行，时间在下面改，点时间就能改。</p><p>手动：不自动运行，要跑时去「任务」页点「开始」。</p>" },
+  { tab: "sched", sel: "#env", when: () => !!envData?.supported, title: "环境检查",
+    text: "检查到点能不能自己跑起来：Shizuku、电池白名单、精确闹钟、通知、锁屏密码。有问题会列在这里，点「去修复」。" },
+  { tab: "sched", sel: "#pause-all", title: "暂停全部",
+    text: "所有游戏到点都先不跑（手机重启后也保持），再点一次恢复。各游戏的时间和勾选都不变。" },
+  { tab: "home", sel: "#today .week", title: "近 7 天记录",
+    text: "上方是当天完成度，下面 7 格对应最近 7 天，每小格代表一次运行：绿＝成功，红＝失败，空＝未完成。点日期即可切换查看。" },
+  { tab: "home", sel: "#today article.slot", when: hasLogins, title: "每次运行",
+    text: "列出每项的状态和失败原因；点「几/几 步」展开步骤，点「道具前后对比」看资源变化。有没做完的点「补跑」，已做过的不会重跑。" },
+  { tab: "home", sel: "#ends", when: () => !!lastState?.deadlines?.length, title: "活动倒计时",
+    text: "运行经过活动页时自动读取的官方结束时间，本地实时倒计时；还没进过的活动暂不显示。" },
+  { tab: "home", sel: () => lastState?.fault ? "#fault" : "#status", title: "报错与故障包",
+    text: () => `运行报错时，${lastState?.fault ? "这里" : "这里下方"}会出现红框和「导出故障包」，把现场截图和日志打包成 zip${lastState?.mobile ? "，存到手机「下载/AutoLab」" : ""}。反馈问题时直接附上这个包就行。` },
+  { tab: "set", sel: "#sg-pv", title: "实时画面",
+    text: "想在首页小窗里看游戏正在跑的画面，就在这里打开（默认关，开着更耗电）。清晰度和刷新快慢也在这里调。" },
+  { tab: "set", sel: "#upd-open", title: "检查更新",
+    text: "有新版本时面板会自动提示，由你决定是否更新；在这里也可以手动检查。" },
+  { sel: "#guide-open", title: "随时回看", text: "以后想重看指引，点这里，或「设置 › 新手指引」。" },
+];
+let gList = [], gAt = 0, gBack = null, gTimer = 0, gChecked = false;
+const gVal = v => typeof v === "function" ? v() : v;
+const gLocked = () => !!(gList[gAt]?.warn && warnNeed());
+function gTarget() {
+  const sel = gVal(gList[gAt]?.sel), el = sel && document.querySelector(sel);
+  return el && el.getClientRects().length && !el.closest("[hidden]") ? el : null;
+}
+function gMaskPath(vw, vh, r) {
+  let d = `M0,0H${vw}V${vh}H0Z`;
+  if (!r) return d;
+  const x = r.x, y = r.y, w = r.w, h = r.h, rad = Math.min(12, w / 2, h / 2);
+  return d + `M${x + rad},${y}H${x + w - rad}A${rad},${rad} 0 0 1 ${x + w},${y + rad}V${y + h - rad}A${rad},${rad} 0 0 1 ${x + w - rad},${y + h}H${x + rad}A${rad},${rad} 0 0 1 ${x},${y + h - rad}V${y + rad}A${rad},${rad} 0 0 1 ${x + rad},${y}Z`;
+}
+function guidePlace() {        // 亮框套住要讲的东西，说明框放在它下面 / 上面 / 旁边并带指向箭头，都放不下就贴边
+  if (!$("guide").open) return;
+  const el = gTarget(), spot = $("g-spot"), tip = $("g-tip"), arrow = $("g-arrow"), m = 12, gap = 14;
+  const vw = document.documentElement.clientWidth, vh = innerHeight;
+  let r = null;
+  if (el) {
+    const b = el.getBoundingClientRect(), x0 = Math.max(b.left - 6, 4), x1 = Math.min(b.right + 6, vw - 4);
+    const y0 = Math.max(b.top - 6, 4), y1 = Math.min(b.bottom + 6, vh - 4);
+    if (x1 - x0 > 8 && y1 - y0 > 8) r = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  $("g-mask").setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+  $("g-mask-path").setAttribute("d", gMaskPath(vw, vh, r));
+  spot.classList.toggle("none", !r);
+  if (r) Object.assign(spot.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  const cx = x => Math.min(Math.max(x, m), vw - tw - m), cy = y => Math.min(Math.max(y, m), vh - th - m);
+  let x = (vw - tw) / 2, y = (vh - th) / 2, side = "";
+  if (r) {
+    x = cx(r.x + r.w / 2 - tw / 2);
+    if (r.y + r.h + gap + th <= vh - m) { y = r.y + r.h + gap; side = "top"; }
+    else if (r.y - gap - th >= m) { y = r.y - gap - th; side = "bottom"; }
+    else if (r.x + r.w + gap + tw <= vw - m) { x = r.x + r.w + gap; y = cy(r.y); side = "left"; }
+    else if (r.x - gap - tw >= m) { x = r.x - gap - tw; y = cy(r.y); side = "right"; }
+    else if (r.y >= vh - (r.y + r.h)) { y = m; side = "bottom"; }
+    else { y = vh - th - m; side = "top"; }
+  }
+  const fx = Math.round(cx(x)), fy = Math.round(cy(y));
+  tip.style.left = fx + "px";
+  tip.style.top = fy + "px";
+  if (r && side) {
+    arrow.hidden = false;
+    arrow.className = "g-arrow " + side;
+    arrow.style.left = ""; arrow.style.top = "";
+    if (side === "top" || side === "bottom") {
+      arrow.style.left = Math.round(Math.min(Math.max(r.x + r.w / 2 - fx, 22), tw - 22)) + "px";
+    } else {
+      arrow.style.top = Math.round(Math.min(Math.max(r.y + r.h / 2 - fy, 22), th - 22)) + "px";
+    }
+  } else {
+    arrow.hidden = true;
+  }
+}
+function guideShow() {
+  const s = gList[gAt], last = gAt === gList.length - 1, locked = gLocked();
+  if (s.tab && curView !== s.tab) showView(s.tab);
+  $("guide").classList.toggle("is-warn", !!s.warn);
+  $("g-n").textContent = gWarnOnly ? "使用前必读" : `${gAt + 1} / ${gList.length}`;
+  $("g-title").textContent = gVal(s.title);
+  $("g-text").innerHTML = gVal(s.text);
+  $("g-agree-wrap").hidden = !locked;
+  $("g-agree").checked = false;
+  $("g-prev").hidden = gAt === 0;
+  $("g-skip").hidden = last || locked;
+  $("g-next").textContent = locked ? "同意并继续" : last ? "完成" : "下一步";
+  $("g-next").disabled = locked;
+  const el = gTarget();
+  const view = el?.closest(".view");
+  if (view) {                                  // 不在眼前就在这一页里滚过来（顶栏、导航不动）
+    const b = el.getBoundingClientRect(), v = view.getBoundingClientRect();
+    if (b.top < v.top || b.bottom > v.bottom) view.scrollTop += b.top - v.top - (b.height > v.height - 40 ? 10 : (v.height - b.height) / 2);
+  }
+  guidePlace();
+  requestAnimationFrame(guidePlace);
+}
+function guideOpen(warnOnly = false) {
+  if (document.querySelector("dialog[open]")) return;
+  menuClose();
+  gWarnOnly = !!warnOnly;
+  gList = gWarnOnly ? [GUIDE[0]] : GUIDE.filter(s => !s.when || s.when());
+  gAt = 0;
+  gBack = { view: curView, top: Object.fromEntries(VIEWS.map(v => [v, $("v-" + v).scrollTop])) };
+  $("guide").showModal();
+  guideShow();
+  clearInterval(gTimer);
+  gTimer = setInterval(guidePlace, 400);     // 面板每隔几秒重画卡片：跟着挪
+  addEventListener("resize", guidePlace);
+}
+$("guide").addEventListener("cancel", e => {
+  if (gLocked()) e.preventDefault();
+});
+$("guide").addEventListener("close", () => {     // 完成、跳过、按 Esc 都走这里：记下看过了，回到打开之前的页签和位置
+  clearInterval(gTimer);
+  removeEventListener("resize", guidePlace);
+  if (!gWarnOnly && !warnNeed()) { try { localStorage.setItem(GUIDE_KEY, "1"); } catch {} }
+  gWarnOnly = false;
+  if (!gBack) return;
+  showView(gBack.view);
+  for (const v of VIEWS) $("v-" + v).scrollTop = gBack.top[v];
+  gBack = null;
+});
+$("g-agree").onchange = () => { if (gLocked()) $("g-next").disabled = !$("g-agree").checked; };
+$("g-next").onclick = () => {
+  if (gLocked()) {
+    if (!$("g-agree").checked) return;
+    warnAccept();
+  }
+  if (gAt < gList.length - 1) { gAt++; guideShow(); }
+  else $("guide").close();
+};
+$("g-prev").onclick = () => { if (gAt) { gAt--; guideShow(); } };
+$("g-skip").onclick = () => { if (!gLocked()) $("guide").close(); };
+$("guide").addEventListener("keydown", e => {
+  if (e.key === "ArrowRight") { e.preventDefault(); if (!$("g-next").disabled) $("g-next").click(); }
+  if (e.key === "ArrowLeft" && gAt) { e.preventDefault(); $("g-prev").click(); }
+});
+$("guide-open").onclick = () => guideOpen(false);
+function guideAuto() {       // 首次安装自动走完整指引（含强制警告）；后续版本更新自动弹警告勾选同意
+  if ($("guide").open) return;
+  let seen = "";
+  try { seen = localStorage.getItem(GUIDE_KEY) || ""; } catch {}
+  if (warnNeed()) {
+    gChecked = true;
+    setTimeout(() => { if (!$("guide").open && warnNeed()) guideOpen(!!seen); }, 300);
+    return;
+  }
+  if (gChecked) return;
+  gChecked = true;
+  if (!seen) setTimeout(() => guideOpen(false), 600);
+}
+
+// ---- 版本更新检测（路线 A：自动检测新版，由用户决定是否更新；优先应用内下载安装，同时保留浏览器下载）----
+let updData = null, updDl = null, updPollTimer = 0, updChecking = false;
+const androidBridge = () => window.AutoLabAndroid || window.YOAutoAndroid || window.EroAutoAndroid || null;
+const hasAndroidUpdater = () => !!(androidBridge() && typeof androidBridge().startDownload === "function");
+function androidAppVer() {
+  if (!hasAndroidUpdater()) return null;
+  try { return JSON.parse(androidBridge().getAppVersion() || "{}"); } catch { return null; }
+}
+function androidDlState() {
+  if (!hasAndroidUpdater()) return null;
+  try { return JSON.parse(androidBridge().getDownloadState() || "{}"); } catch { return null; }
+}
+function updQuery(auto = 1) {
+  const v = androidAppVer(), p = new URLSearchParams({ auto: String(auto) });
+  if (v?.versionCode) p.set("vc", String(v.versionCode));
+  if (v?.versionName) p.set("vn", String(v.versionName));
+  if (v?.abi) p.set("abi", String(v.abi));
+  return "/api/update?" + p.toString();
+}
+function fmtBytes(n) {
+  if (!n || n <= 0) return "";
+  if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+  if (n >= 1024) return Math.round(n / 1024) + " KB";
+  return n + " B";
+}
+function fmtCheckedAt(ts) {
+  if (!ts) return "尚未检查";
+  const d = new Date(ts * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+function renderUpdateUI() {
+  const d = updData, hasNew = !!(d?.has_update && d?.latest), showBanner = hasNew && !d?.ignored;
+  $("upd-open").classList.toggle("has-new", showBanner);
+  $("upd-open").title = hasNew ? `有新版本 v${d.latest.version_name}` : "检查更新";
+  $("nav-badge").hidden = !showBanner;
+  $("upd-sub").textContent = hasNew ? `有新版本 v${d.latest.version_name}` : "有新版本时会提示，由你决定更不更新";
+  const bar = $("upd-bar");
+  if (showBanner) {
+    const meta = [d.latest.released_at, fmtBytes(d.latest.size)].filter(Boolean).join(" · ");
+    bar.hidden = false;
+    bar.innerHTML = `<div class="ub-text"><b>发现新版本 v${esc(d.latest.version_name)}</b>${meta ? `<small>${esc(meta)}</small>` : ""}</div>
+      <div class="ub-acts"><button type="button" class="small primary" data-ub="open">查看更新</button><button type="button" class="small ghost" data-ub="ignore">忽略</button></div>`;
+  } else {
+    bar.hidden = true; bar.innerHTML = "";
+  }
+  if (!$("upd-dialog").open) return;
+  const dl = androidDlState();
+  updDl = dl;
+  const curName = d?.current?.version_name || androidAppVer()?.versionName || "0.1.0";
+  const curCode = d?.current?.version_code || androidAppVer()?.versionCode || 0;
+  const curStr = `v${curName}${curCode ? `（${curCode}）` : ""}`;
+  let lines = [`<div><b>当前版本</b>：${esc(curStr)}</div>`];
+  if (!d) {
+    lines.push('<div class="upd-meta">正在读取版本信息…</div>');
+  } else if (!d.configured) {
+    lines.push('<div class="upd-meta">尚未配置更新地址（可在 config/update.yaml 填写 manifest_url 或 github_repo）。</div>');
+  } else if (hasNew) {
+    const lat = d.latest, meta = [lat.released_at, fmtBytes(lat.size), d.source === "github" ? "GitHub" : d.source === "manifest" ? "静态源" : ""].filter(Boolean).join(" · ");
+    lines.push(`<div><b>最新版本</b>：v${esc(lat.version_name)}${lat.version_code ? `（${lat.version_code}）` : ""}</div>`);
+    if (meta) lines.push(`<div class="upd-meta">${esc(meta)}</div>`);
+  } else if (d.status === "ok") {
+    lines.push(`<div>当前已是最新版本</div><div class="upd-meta">上次检查：${esc(fmtCheckedAt(d.checked_at))}</div>`);
+  } else if (d.status === "error") {
+    lines.push(`<div class="upd-err">检查失败：${esc(d.error || "无法连接更新源")}</div>`);
+  } else {
+    lines.push(`<div class="upd-meta">上次检查：${esc(fmtCheckedAt(d.checked_at))}</div>`);
+  }
+  $("upd-box").innerHTML = lines.join("");
+
+  const notes = hasNew ? (d.latest.notes || "") : "";
+  $("upd-notes").hidden = !notes;
+  $("upd-notes").textContent = notes;
+
+  const inAppSupported = hasAndroidUpdater() && hasNew && !!d.latest.download_url;
+  const browserUrl = hasNew ? (d.latest.download_url || d.latest.page_url || "") : "";
+  const dlActive = dl && ["downloading", "verifying", "ready", "installing", "error"].includes(dl.state);
+  const sameVer = dl && (!dl.version || !hasNew || dl.version === d.latest.version_name);
+  const prog = $("upd-prog"), errEl = $("upd-err");
+  if (inAppSupported && dlActive && sameVer) {
+    prog.hidden = dl.state === "error";
+    const pct = dl.total > 0 ? Math.min(100, Math.round((dl.downloaded * 100) / dl.total)) : (dl.state === "ready" || dl.state === "verifying" ? 100 : 0);
+    $("upd-fill").style.width = pct + "%";
+    if (dl.state === "downloading") {
+      $("upd-prog-text").textContent = dl.total > 0 ? `正在下载 ${pct}%（${fmtBytes(dl.downloaded)} / ${fmtBytes(dl.total)}）` : `正在下载 ${fmtBytes(dl.downloaded) || "…"}`;
+      $("upd-prog-speed").textContent = dl.speed > 0 ? fmtBytes(dl.speed) + "/s" : "";
+    } else if (dl.state === "verifying") {
+      $("upd-prog-text").textContent = "正在校验安装包（SHA-256）…"; $("upd-prog-speed").textContent = "";
+    } else if (dl.state === "installing") {
+      $("upd-prog-text").textContent = "正在打开系统安装界面…"; $("upd-prog-speed").textContent = "";
+    } else if (dl.state === "ready") {
+      $("upd-prog-text").textContent = dl.canInstall ? "下载完成，可点击立即安装（保留现有配置和记录）" : "下载完成：请先开启「允许安装未知应用」，返回后再点安装";
+      $("upd-prog-speed").textContent = "100%";
+    }
+    errEl.hidden = !dl.error;
+    errEl.textContent = dl.error || "";
+  } else {
+    prog.hidden = true;
+    errEl.hidden = true; errEl.textContent = "";
+  }
+
+  $("upd-busy").hidden = !(hasNew && running);
+  $("upd-check").disabled = updChecking || !!(dl && (dl.state === "downloading" || dl.state === "verifying"));
+  $("upd-check").textContent = updChecking ? "检查中…" : "检查更新";
+  $("upd-ignore").hidden = !hasNew;
+  $("upd-ignore").textContent = d?.ignored ? "取消忽略" : "忽略此版本";
+
+  const inBtn = $("upd-inapp"), brBtn = $("upd-browser");
+  if (inAppSupported) {
+    inBtn.hidden = false;
+    if (dl && dl.state === "downloading" && sameVer) {
+      inBtn.textContent = "取消下载"; inBtn.disabled = false; inBtn.className = "";
+    } else if (dl && dl.state === "verifying" && sameVer) {
+      inBtn.textContent = "校验中…"; inBtn.disabled = true; inBtn.className = "primary";
+    } else if (dl && dl.state === "ready" && dl.hasFile && sameVer) {
+      inBtn.textContent = dl.canInstall ? "立即安装" : "去开启安装权限";
+      inBtn.disabled = running; inBtn.className = "primary";
+    } else {
+      inBtn.textContent = "应用内下载并安装"; inBtn.disabled = running; inBtn.className = "primary";
+    }
+    brBtn.hidden = !browserUrl;
+    brBtn.textContent = "浏览器下载"; brBtn.className = "";
+  } else {
+    inBtn.hidden = true;
+    brBtn.hidden = !browserUrl;
+    brBtn.textContent = "前往下载"; brBtn.className = "primary";
+  }
+}
+function startUpdDlPoll() {
+  clearInterval(updPollTimer);
+  if (!hasAndroidUpdater()) return;
+  updPollTimer = setInterval(() => {
+    const dl = androidDlState();
+    const active = dl && (dl.state === "downloading" || dl.state === "verifying" || dl.state === "installing");
+    if ($("upd-dialog").open || active) renderUpdateUI();
+    if (!$("upd-dialog").open && !active) clearInterval(updPollTimer);
+  }, 400);
+}
+async function loadUpdate(auto = 1, retry = 0) {
+  try {
+    const r = await fetchT(updQuery(auto), 8000);
+    if (!r.ok) return;
+    updData = await r.json();
+    renderUpdateUI();
+    updPopOnce();
+    if (updData.checking && retry < 6) setTimeout(() => loadUpdate(0, retry + 1), 1500);
+  } catch {}
+}
+// 打开 App 时有新版本（没点过「忽略」）就直接弹出更新窗口（用户 2026-12-11）；同一个版本每次打开 App 只弹一次
+function updPopOnce() {
+  const d = updData, ver = d?.has_update && !d.ignored ? d.latest?.version_name : "";
+  if (!ver || document.querySelector("dialog[open]")) return;
+  try { if (sessionStorage.getItem("gp-upd-pop") === ver) return; sessionStorage.setItem("gp-upd-pop", ver); } catch {}
+  openUpdateDialog();
+}
+async function checkUpdateNow() {
+  if (updChecking) return;
+  updChecking = true; renderUpdateUI();
+  const v = androidAppVer();
+  const body = { force: true, version_code: v?.versionCode || 0, version_name: v?.versionName || "", abi: v?.abi || "" };
+  try {
+    const r = await fetchT("/api/update/check", 18000, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (r.ok) {
+      updData = await r.json();
+      if (!updData.configured) toast("尚未配置更新地址");
+      else if (updData.status === "ok" && !updData.has_update) toast("当前已是最新版本");
+      else if (updData.status === "error") toast("检查更新失败：" + (updData.error || ""));
+    }
+  } catch { toast("检查更新超时"); }
+  updChecking = false; renderUpdateUI();
+}
+async function ignoreUpdate(ver) {
+  const v = androidAppVer();
+  const d = await post("/api/update/ignore", { version: ver, version_code: v?.versionCode || 0, version_name: v?.versionName || "", abi: v?.abi || "" });
+  if (d) { updData = d; renderUpdateUI(); }
+}
+function openUpdateDialog() {
+  if (document.querySelector("dialog[open]")) return;
+  menuClose();
+  $("upd-dialog").showModal();
+  renderUpdateUI();
+  startUpdDlPoll();
+  if (!updData) loadUpdate(1);
+}
+$("upd-open").onclick = openUpdateDialog;
+$("upd-close").onclick = () => $("upd-dialog").close();
+$("upd-dialog").addEventListener("close", () => {
+  const dl = androidDlState();
+  if (!dl || (dl.state !== "downloading" && dl.state !== "verifying")) clearInterval(updPollTimer);
+});
+$("upd-dialog").addEventListener("click", e => { if (e.target === $("upd-dialog")) $("upd-dialog").close(); });
+$("upd-check").onclick = checkUpdateNow;
+$("upd-ignore").onclick = () => ignoreUpdate(updData?.ignored ? "" : (updData?.latest?.version_name || ""));
+$("upd-browser").onclick = () => {
+  const url = updData?.latest?.download_url || updData?.latest?.page_url;
+  if (!url) return;
+  if (hasAndroidUpdater()) androidBridge().openInBrowser(url);
+  else window.open(url, "_blank", "noopener");
+};
+$("upd-inapp").onclick = () => {
+  if (!hasAndroidUpdater() || !updData?.latest) return;
+  const dl = androidDlState(), lat = updData.latest, br = androidBridge();
+  const sameVer = dl && (!dl.version || dl.version === lat.version_name);
+  if (dl && dl.state === "downloading" && sameVer) {
+    br.cancelDownload();
+  } else if (dl && dl.state === "ready" && dl.hasFile && sameVer) {
+    br.installDownloaded();
+  } else {
+    br.startDownload(lat.download_url, lat.sha256 || "", lat.version_name || "");
+  }
+  renderUpdateUI();
+  startUpdDlPoll();
+};
+$("upd-bar").addEventListener("click", e => {
+  const act = e.target.closest("[data-ub]")?.dataset.ub;
+  if (act === "open") openUpdateDialog();
+  else if (act === "ignore") ignoreUpdate(updData?.latest?.version_name || "");
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { renderUpdateUI(); loadUpdate(1); }
+});
+
+poll();
+loadUpdate(1);
+// 任务页「日志」按钮：在原地展开 / 收起（学 MaaEnd），记住上次的状态
+function showLog(on) {
+  $("logbox").hidden = !on; $("log-toggle").setAttribute("aria-expanded", on);
+  $("log-toggle").classList.toggle("primary", on);
+  try { localStorage.setItem("gp-log-open", on ? "1" : ""); } catch {}
+  if (on) $("log").scrollTop = $("log").scrollHeight;
+}
+$("log-toggle").onclick = () => showLog($("logbox").hidden);
+let startView = "home";
+try { showLog(!!localStorage.getItem("gp-log-open")); startView = localStorage.getItem("gp-view") || "home"; } catch {}
+showView(startView);
+</script>
+</body>
+</html>

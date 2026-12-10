@@ -1,0 +1,840 @@
+"""The control panel: a small local web server plus a browser window.
+
+Run with:  python -m gamepilot.app          (the desktop shortcut)
+    Default: watch the tablet. The tablet runs the whole program by itself (gamepilot.mobile); this only
+    opens a window onto ITS panel - progress and log (the panel shows no game pictures, 2026-12-10).
+    Nothing is started on this PC and the tablet's own screen is left alone.
+Fallback: python -m gamepilot.app --pc      (also offered when the tablet's program cannot be reached)
+    The old way: this PC runs the engine and drives the tablet's main screen.
+--no-window (tools/run_slot.py, debugging) always means the PC engine.
+The page only talks to this PC (127.0.0.1); nothing is exposed to the network.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import cv2
+import uvicorn
+import yaml
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import daily
+from . import deadlines
+from . import envcheck
+from . import power as power_mod
+from . import updater as updater_mod
+from .engine import ROOT, Engine
+
+HOST, PORT = "127.0.0.1", 47820
+WATCH_PORT = 47821         # this PC's door to the tablet's own panel (adb forward -> tablet 127.0.0.1:47820)
+IDLE_RELEASE_S = 45        # nobody looking at the page: stop the video stream
+IDLE_EXIT_S = 600          # nobody looking for this long and nothing running: quit
+MOBILE = False             # True when started by gamepilot.mobile (the program runs on the tablet itself)
+
+
+def _games() -> list[dict]:
+    """Every pack folder is a game the panel can run."""
+    out = []
+    for flow in sorted((ROOT / "packs").glob("*/flow.yaml")):
+        try:
+            cfg = yaml.safe_load(flow.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            continue
+        out.append({"id": flow.parent.name, "name": cfg.get("title") or cfg.get("game", flow.parent.name),
+                    "package": cfg.get("package", ""), "day_reset_hour": cfg.get("day_reset_hour"),
+                    "logins": len(cfg.get("schedule") or []), "cart": cfg.get("cart") or {}})
+    return out
+
+
+app = FastAPI()
+GAMES = _games()
+LAST_GAME = ROOT / "config" / "last_game.json"        # which game the panel showed last, so a restart comes back to it
+
+
+def _first_game() -> str:
+    try:
+        last = json.loads(LAST_GAME.read_text(encoding="utf-8")).get("id")
+    except (OSError, ValueError, AttributeError):
+        last = None
+    ids = [g["id"] for g in GAMES]
+    if not ids:
+        raise SystemExit("packs/ 里没有游戏包：至少放一个（见 docs/PACKS.md，packs/example 是模板）")
+    return last if last in ids else ids[0]
+
+
+game_id = _first_game()
+engine = Engine(game_id)
+device = {"connected": False, "error": "", "game_running": None, "game_installed": None, "screen": None, "asleep": False}
+last_seen = time.monotonic()
+(ROOT / "runs").mkdir(exist_ok=True)
+run_store = daily.RunStore(ROOT / "runs")
+update_mgr = updater_mod.UpdateManager(ROOT)
+class _RunFiles(StaticFiles):
+    """runs/ 下只给导出的故障包 zip（电脑上点链接下载）。截图、整轮记录都不给：用户全程不看游戏截图（用户 2026-12-10），
+    读数字、补读、agent 修故障都直接读文件。"""
+    async def get_response(self, path, scope):
+        if not re.fullmatch(r"\d{8}_\d{6}[\\/](?:AutoLab|YOAuto|EroAuto)-fault-\d{8}_\d{6}\.zip", path):
+            raise HTTPException(404)
+        return await super().get_response(path, scope)
+
+
+app.mount("/runs", _RunFiles(directory=ROOT / "runs"), name="runs")
+
+
+class StartRequest(BaseModel):
+    segments: list[str]
+    managed_power: bool = False
+    label: str = ""
+    slot: str = ""
+
+
+class ItemsRequest(BaseModel):
+    off: list[str]
+
+
+class TimeRequest(BaseModel):
+    slot: str
+    time: str
+
+
+class GameRequest(BaseModel):
+    id: str
+
+
+class KeepRequest(BaseModel):
+    days: int
+
+
+class HistoryDeleteRequest(BaseModel):
+    day: str = ""          # 这个游戏日（YYYY-MM-DD）的记录；空＝当前游戏的全部
+
+
+class OptionsRequest(BaseModel):
+    values: dict
+
+
+class PowerConfigRequest(BaseModel):
+    mode: str | None = None
+    max_cpu_pct: int | None = None
+    turn_off_display: bool | None = None
+    preferred_normal_guid: str | None = None
+
+
+class PowerEnterRequest(PowerConfigRequest):
+    sleep_now: bool = True
+
+
+def planned() -> list[dict]:
+    """This game's daily logins with the 配置 ticks applied (what the scheduled runs will do)."""
+    return daily.planned(game_id, ROOT, engine.flow, engine.schedule)
+
+
+def keeper() -> None:
+    """Background loop: keep the tablet link and preview alive while someone is watching."""
+    while True:
+        idle = time.monotonic() - last_seen
+        if not engine.running() and power_mod.manager.is_quiet_waiting():
+            engine.release_device()
+            device.update(connected=False, error="静音值守中，已暂停平板预览以省电", game_running=None, screen=None)
+            time.sleep(15)
+            continue
+        if not engine.running() and idle > IDLE_EXIT_S and not MOBILE:
+            engine.release_device()
+            os._exit(0)
+        if not engine.running() and engine.tablet_asleep:
+            device.update(connected=False, asleep=True, error="跑完已让平板息屏省电（点「开始运行」会自动亮屏）",
+                          game_running=None, screen=False)
+            time.sleep(4)
+            continue
+        if not engine.running() and idle > IDLE_RELEASE_S:
+            engine.release_device()
+            device.update(connected=False, error="页面未打开，已暂停连接")
+        else:
+            try:
+                with engine.dev_lock:
+                    if engine.dev.virtual_display and not engine.running():
+                        # 虚拟屏只在运行时才建：没在跑时屏上是空的，没东西可看；空屏放着 10 分钟
+                        # 会被系统熄掉，下一轮接着用它就是黑屏（2026-12-01）
+                        engine.release_device()
+                        engine.dev.connect(wait_s=12)
+                    else:
+                        engine.ensure_device()
+                with engine.dev_lock:
+                    device.update(connected=True, asleep=False, error="", game_running=engine.dev.is_running(engine.tasks.PACKAGE),
+                                  game_installed=engine.dev.is_installed(engine.tasks.PACKAGE),
+                                  screen=engine.dev.screen_on())
+            except Exception as e:  # the tablet being away is a normal state, not a crash
+                device.update(connected=False, error=str(e))
+        time.sleep(4)
+
+
+def _panel_rev() -> int:
+    """panel.html 改过没有：手机 App 的网页一开就是好几天，不会自己刷新（2026-12-11 发现手机上还是 12-10 删掉代理前的旧页面）；
+    面板看到这个数变了就自己重新加载。"""
+    try:
+        return Path(__file__).with_name("panel.html").stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+@app.get("/")
+def index():
+    return FileResponse(Path(__file__).with_name("panel.html"), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/icon.png")
+def app_icon():
+    """应用图标（用户 2026-12-11：outputs/chibi-valkyrie/icon-1024.png 缩到 128），面板左上角和浏览器标签页用。"""
+    return FileResponse(Path(__file__).with_name("icon.png"), headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/api/art/{pack}/{path:path}")
+def art(pack: str, path: str):
+    """游戏包里的原图（packs/<包>/art/），面板选活动等处显示。"""
+    base = (ROOT / "packs" / pack / "art").resolve()
+    f = (base / path).resolve()
+    if base not in f.parents or not f.is_file():
+        return Response(status_code=404)
+    return FileResponse(f, headers={"Cache-Control": "max-age=3600"})
+
+
+def game_deadlines() -> list[dict]:
+    """活动结束倒计时：只列当前选中游戏的限时活动（用户 2026-12-06：游戏 B的只在游戏 B界面显示），快结束的在前（/api/state 每 0.7 秒问一次：flow 和读数文件都是变了才重读）。
+    只列游戏里读到过官方时间的（用户 2026-12-07：没确认的不显示，也不用标「官方 / 普查」）。"""
+    try:
+        flow = daily.read_flow(ROOT / "packs" / game_id / "flow.yaml")
+    except (OSError, yaml.YAMLError):
+        return []
+    return sorted((d for d in deadlines.listing(flow, game_id, ROOT) if d["src"] == "game"), key=lambda d: d["end"])
+
+
+@app.get("/api/shots")
+def shots_history():
+    """每一轮的完成前 / 完成后截图，新的在前；正在跑的这一轮排第一个。"""
+    now = time.time()
+    runs = run_store.shot_runs(game_id, engine.game_name)
+    snap = engine.snapshot()
+    if snap["status"] == "running" and snap["started_at"] and snap["shots"]:
+        runs.insert(0, {"dir": engine.run_dir.name if engine.run_dir else "", **{k: snap[k] for k in ("label", "slot", "status", "started_at", "shots")}})
+    return {"game_id": game_id, "runs": daily.build_shots(runs, planned(), engine.day_reset_hour, now)}
+
+
+_ver_cache: tuple[tuple[int, int, int], str] | None = None
+
+
+def app_version() -> str:
+    global _ver_cache
+    files = (ROOT / ".version", ROOT / ".apk_meta.json", ROOT / "pyproject.toml")
+    sig = tuple(p.stat().st_mtime_ns if p.is_file() else 0 for p in files)
+    if _ver_cache and _ver_cache[0] == sig:
+        return _ver_cache[1]
+    cur = updater_mod.current_version(ROOT)
+    val = f"{cur['version_name']}+{cur['version_code']}"
+    if sig[0]:
+        try:
+            raw = files[0].read_text(encoding="utf-8").strip()
+            if raw:
+                val = f"{val}@{raw}"
+        except OSError:
+            pass
+    _ver_cache = (sig, val)
+    return val
+
+
+@app.get("/api/state")
+def state():
+    global last_seen
+    last_seen = time.monotonic()
+    snap = engine.snapshot()
+    return {**snap, "shots": daily.public_shots(snap["shots"]), "fault": daily.public_fault(snap["fault"]), "game": engine.game_title, "device": device, "now": time.time(),
+            "games": GAMES, "game_id": game_id,
+            "options_spec": engine.options_spec, "options": engine.options, "schedule": planned(),
+            "plan": engine.schedule, "icons": engine.flow.get("icons") or {},
+            "categories": engine.flow.get("categories") or [], "items_off": daily.load_items_off(game_id, ROOT),
+            "day_reset_hour": engine.day_reset_hour, "game_day": engine._game_day(),
+            "power": power_mod.manager.light_status(), "mobile": MOBILE, "mode": daily.load_mode(game_id, ROOT),
+            "virtual_display": bool(engine.dev.virtual_display),
+            "shot_spec": [{"id": it["id"], "name": it["name"]} for it in getattr(engine.tasks, "STATUS_SHOTS", [])],
+            "deadlines": game_deadlines(),
+            "device_word": "手机" if engine.dev.direct else "平板",
+            "paused": daily.load_paused(ROOT),
+            "panel_rev": _panel_rev(),
+            "app_version": app_version()}
+
+
+@app.get("/api/day")
+def day_overview(day: str = ""):
+    """Today's (or `day`'s) logins: what each does and how far it got, plus the last 7 days in brief."""
+    now = time.time()
+    prune_history()
+    runs = run_store.runs(game_id, engine.game_name)
+    snap = engine.snapshot()
+    if snap["status"] == "running" and snap["started_at"]:     # the run in progress has no result.json yet
+        runs.append({"dir": engine.run_dir.name if engine.run_dir else "", "label": snap["label"], "slot": snap["slot"], **{k: snap[k] for k in
+                     ("status", "message", "started_at", "finished_at", "segments", "shots")}})
+    args = (runs, planned(), engine.segments, engine.day_reset_hour)
+    log = daily.load_times_log(game_id, ROOT)
+    out = daily.build_day(*args, day or engine._game_day(), now, log)
+    for r in out["runs"]:          # 出过故障的那几轮，「逐轮记录」里能一键导出故障包
+        r["fault"] = bool(r["dir"]) and next((ROOT / "runs" / r["dir"]).glob("fault_*.json"), None) is not None
+    return {**out, "history": daily.build_history(*args, now, time_log=log), "game": engine.game_title, "game_id": game_id}
+
+
+@app.get("/api/power")
+def power_detail():
+    return power_mod.manager.full_status()
+
+
+@app.post("/api/power/config")
+def power_config(req: PowerConfigRequest):
+    st = power_mod.manager.save_config(
+        mode=req.mode,
+        max_cpu_pct=req.max_cpu_pct,
+        turn_off_display=req.turn_off_display,
+        preferred_normal_guid=req.preferred_normal_guid,
+    )
+    return {"ok": True, "state": st, "power": power_mod.manager.full_status()}
+
+
+@app.post("/api/power/enter")
+def power_enter(req: PowerEnterRequest):
+    if engine.running():
+        return JSONResponse({"ok": False, "error": "正在运行任务，等这一轮跑完再进入静音值守"}, status_code=409)
+    engine.release_device()
+    device.update(connected=False, error="静音值守中，已暂停平板预览以省电", game_running=None, screen=None)
+    try:
+        res = power_mod.manager.enter_quiet(
+            mode=req.mode,
+            max_cpu_pct=req.max_cpu_pct,
+            turn_off_display=req.turn_off_display,
+            preferred_normal_guid=req.preferred_normal_guid,
+            sleep_now=req.sleep_now,
+        )
+    except RuntimeError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    return {**res, "power": power_mod.manager.full_status()}
+
+
+@app.post("/api/power/exit")
+def power_exit():
+    res = power_mod.manager.exit_quiet()
+    return {**res, "power": power_mod.manager.full_status()}
+
+
+@app.post("/api/release")
+def release_device():
+    if not engine.running():
+        engine.release_device()
+        device.update(connected=False, error="已释放平板连接", game_running=None, screen=None)
+    return {"ok": True}
+
+
+@app.post("/api/game")
+def switch_game(req: GameRequest):
+    """Pick which game's pack the panel is running. Only while nothing is running."""
+    global engine, game_id
+    if engine.running():
+        return JSONResponse({"ok": False, "error": "正在运行，先停止再换游戏"}, status_code=409)
+    if req.id not in {g["id"] for g in GAMES}:
+        return JSONResponse({"ok": False, "error": "没有这个游戏"}, status_code=400)
+    if req.id != game_id:
+        # 换游戏不断开平板：同一台平板、同一路画面直接交给新游戏用。以前先 release_device() 再重连，
+        # 要等后台线程手里的平板锁（连平板、开画面流要好几秒），这段时间面板一直停在旧游戏上。
+        old, new = engine, Engine(req.id)
+        new.dev, new.dev_lock, new.tablet_asleep = old.dev, old.dev_lock, old.tablet_asleep
+        new.stream, old.stream = old.stream, None
+        engine, game_id = new, req.id
+        try:
+            LAST_GAME.parent.mkdir(parents=True, exist_ok=True)
+            LAST_GAME.write_text(json.dumps({"id": req.id}), encoding="utf-8")
+        except OSError:
+            pass
+        threading.Thread(target=_hand_over_stream, args=(old, new), daemon=True).start()
+    return {"ok": True, "game_id": game_id}
+
+
+def _hand_over_stream(old: Engine, new: Engine) -> None:
+    """后台线程换游戏前正好在给旧游戏开画面流：等它开完，把流也交过来（新的已经自己开了就关掉旧的）。"""
+    with old.dev_lock:
+        if old.stream is None:
+            return
+        if new.stream is None:
+            new.stream, old.stream = old.stream, None
+        else:
+            old.release_device()
+
+
+# ---- 历史记录留多久 / 手动删（用户 2026-12-07）----
+_pruned_at = 0.0
+
+
+def _running_dir() -> tuple[str, ...]:
+    return (engine.run_dir.name,) if engine.running() and engine.run_dir else ()
+
+
+def prune_history(force: bool = False) -> list[str]:
+    """按设置的天数删旧记录；一小时最多查一次（/api/day 和手机的定时循环都会来叫）。"""
+    global _pruned_at
+    if not force and time.monotonic() - _pruned_at < 3600 and _pruned_at:
+        return []
+    _pruned_at = time.monotonic()
+    gone = daily.prune_runs(ROOT / "runs", daily.load_keep_days(ROOT), skip=_running_dir())
+    if gone:
+        engine.log(f"历史记录：超过 {daily.load_keep_days(ROOT)} 天的 {len(gone)} 轮已删除")
+    return gone
+
+
+@app.get("/api/history")
+def history_info():
+    return {"days": daily.load_keep_days(ROOT), "choices": list(daily.KEEP_CHOICES), **daily.runs_usage(ROOT / "runs")}
+
+
+@app.post("/api/history/keep")
+def history_keep(req: KeepRequest):
+    try:
+        days = daily.save_keep_days(ROOT, req.days)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    gone = prune_history(force=True)
+    return {"ok": True, "deleted": len(gone), "days": days, "choices": list(daily.KEEP_CHOICES), **daily.runs_usage(ROOT / "runs")}
+
+
+@app.post("/api/history/delete")
+def history_delete(req: HistoryDeleteRequest):
+    """手动删：当前选中游戏某个游戏日的记录，或它的全部记录。正在跑的那轮不删。"""
+    runs = run_store.runs(game_id, engine.game_name, since_days=36500)
+    names = [r["dir"] for r in runs if not req.day or daily.game_day(r["started_at"], engine.day_reset_hour) == req.day]
+    gone = daily.delete_runs(ROOT / "runs", names, skip=_running_dir())
+    if gone:
+        engine.log(f"历史记录：手动删除 {engine.game_title} {req.day or '全部'} 的 {len(gone)} 轮")
+    return {"ok": True, "deleted": len(gone), "days": daily.load_keep_days(ROOT), "choices": list(daily.KEEP_CHOICES), **daily.runs_usage(ROOT / "runs")}
+
+
+@app.post("/api/options")
+def save_options(req: OptionsRequest):
+    return {"ok": True, "options": engine.save_options(req.values)}
+
+
+@app.post("/api/items")
+def save_items(req: ItemsRequest):
+    """配置栏：un-ticked items (category/item); the program re-arranges the logins from them."""
+    off = daily.save_items_off(game_id, ROOT, engine.flow, req.off)
+    return {"ok": True, "items_off": off, "schedule": planned()}
+
+
+def register_tasks(pack: str) -> tuple[bool, str]:
+    """Re-register this game's Windows scheduled tasks with the current times (tools/install_schedule.ps1)."""
+    if os.name != "nt":        # 平板本机模式：定时由 mobile.py 每 20 秒读一次时间表，改了立刻生效
+        return True, "平板本机定时，无需注册"
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                            str(ROOT / "tools" / "install_schedule.ps1"), "-Pack", pack],
+                           cwd=ROOT, capture_output=True, timeout=90,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+    raw = r.stdout + r.stderr
+    try:
+        out = raw.decode("utf-8").strip()
+    except UnicodeDecodeError:                 # Windows PowerShell 5 writes the console code page (GBK here)
+        out = raw.decode("gbk", errors="replace").strip()
+    return r.returncode == 0 and not r.stderr.strip(), out
+
+
+@app.post("/api/slot_time")
+def save_slot_time(req: TimeRequest):
+    """配置 → 每天几点跑: move one scheduled login to another Beijing time, and move its Windows task with it."""
+    try:
+        daily.save_time(game_id, ROOT, engine.flow_schedule, req.slot, req.time)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    engine.schedule = daily.effective_schedule(game_id, ROOT, engine.flow)
+    power_mod.manager._cached_tasks_at = 0.0          # quiet standby re-reads the task list
+    ok, out = register_tasks(game_id)
+    if not ok:
+        return JSONResponse({"ok": False, "error": "时间已保存，但 Windows 计划任务没改成功：" + out[-300:],
+                             "schedule": planned(), "plan": engine.schedule}, status_code=500)
+    return {"ok": True, "schedule": planned(), "plan": engine.schedule, "registered": out}
+
+
+class ModeRequest(BaseModel):
+    mode: str
+
+
+@app.post("/api/mode")
+def save_mode(req: ModeRequest):
+    """定时 / 手动二选一（每个游戏各选各的）：手动＝不再到点自动登录，只剩「一键做完今天」。"""
+    try:
+        daily.save_mode(game_id, ROOT, req.mode)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    engine.schedule = daily.effective_schedule(game_id, ROOT, engine.flow)
+    power_mod.manager._cached_tasks_at = 0.0
+    register_tasks(game_id)
+    return {"ok": True, "mode": req.mode, "schedule": planned(), "plan": engine.schedule}
+
+
+@app.get("/api/frame.jpg")
+def frame_preview(w: int = 854):
+    """面板「实时画面」小窗（用户 2026-12-11：学 MaaEnd，设置里开关，默认关）。只在玩家自己的设备上显示他自己正在跑的
+    游戏，不存盘、不外传。引擎本来就在解码这路画面，这里只缩小 + 压 JPEG（每张几毫秒）；面板按设置每秒问 1–5 次，
+    页面不在前台、不在首页、没在运行都不问。204＝现在没有画面。"""
+    stream = engine.stream
+    img = stream.latest()[0] if stream else None
+    if img is None:
+        return Response(status_code=204)
+    w = 1280 if w >= 1280 else 854 if w >= 854 else 640
+    h = round(img.shape[0] * w / img.shape[1])
+    small = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
+    ok, jpg = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 70])
+    return Response(jpg.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+def _env_shell(cmd: str) -> str:
+    return engine.dev.shell(cmd, timeout=30, check=False)
+
+
+@app.get("/api/env")
+def env_status():
+    """定时页的「环境检查」：只在手机上查（引擎是 shell 身份）；电脑上 supported=false，面板不显示这张卡。"""
+    if not engine.dev.direct:
+        return {"supported": False, "checks": []}
+    try:
+        return {"supported": True, "checks": envcheck.checks(_env_shell)}
+    except Exception as e:      # 查不了不该把面板弄坏
+        return {"supported": True, "checks": [], "error": f"{type(e).__name__}: {e}"}
+
+
+class EnvFixRequest(BaseModel):
+    id: str
+
+
+@app.post("/api/env/fix")
+def env_fix(req: EnvFixRequest):
+    if not engine.dev.direct:
+        return JSONResponse({"ok": False, "error": "只有手机上能修"}, status_code=400)
+    try:
+        msg = envcheck.fix(_env_shell, req.id)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    engine.log(f"环境检查：{req.id} → {msg}")
+    return {"ok": True, "message": msg, "checks": envcheck.checks(_env_shell)}
+
+
+class PauseRequest(BaseModel):
+    paused: bool
+
+
+@app.post("/api/pause")
+def pause_all(req: PauseRequest):
+    """「暂停全部」：所有游戏到点都不自动跑（重启后照旧），再点一次恢复。正在跑的这一轮不受影响。"""
+    p = daily.save_paused(ROOT, req.paused)
+    engine.log("全部定时已暂停" if p else "全部定时已恢复")
+    power_mod.manager._cached_tasks_at = 0.0
+    return {"ok": True, "paused": p}
+
+
+@app.get("/api/frame.png")
+def frame_full():
+    """Full-resolution frame, for the developer tools that cut templates (tools/look.py). The panel never asks for it:
+    it shows no game pictures (用户 2026-12-10)."""
+    stream = engine.stream
+    img = stream.latest()[0] if stream else None
+    if img is None:
+        return Response(status_code=204)
+    return Response(cv2.imencode(".png", img)[1].tobytes(), media_type="image/png")
+
+
+def fault_pack(folder: Path, out_dirs: list[Path]) -> tuple[Path, bool]:
+    """Zip what someone needs to fix a failed step: fault_*.png/.json, run.log, result.json and the frames around it:
+    each failed step's own frames (frames/NNN_<段>_<步>_start.jpg) with the 6 before them, plus the last 6 of the run
+    (2026-12-10: the player never sees the pictures, so the zip is all the fixer gets; a step that failed early in a long
+    run used to be missing from "the last 12 frames").
+    Written to the first of out_dirs that takes it (the phone's Download folder), else into the run folder itself.
+    Returns (zip path, True when it landed in one of out_dirs)."""
+    import zipfile
+    frames = sorted((folder / "frames").glob("*.jpg"))
+    keys = [f.stem[len("fault_"):] + "_" for f in folder.glob("fault_*.json")]
+    hits = [i for i, f in enumerate(frames) if f.stem.split("_", 1)[-1].startswith(tuple(keys))] if keys else []
+    pick = {j for i in hits for j in range(max(0, i - 6), i + 2)} | set(range(max(0, len(frames) - 6), len(frames)))
+    files = [*sorted(folder.glob("fault_*")), folder / "run.log", folder / "result.json", *(frames[i] for i in sorted(pick) if i < len(frames))]
+    name = f"AutoLab-fault-{folder.name}.zip"
+    for d, outside in [*((d, True) for d in out_dirs), (folder, False)]:
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(d / name, "w", zipfile.ZIP_DEFLATED) as z:
+                for f in files:
+                    if f.is_file():
+                        z.write(f, f.relative_to(folder).as_posix())
+            return d / name, outside
+        except OSError:
+            continue
+    raise OSError("没有地方能写故障包")
+
+
+class FaultExportRequest(BaseModel):
+    run: str = ""          # 哪一轮（runs/ 下的目录名）；空＝现在面板上的这个故障
+
+
+class UpdateCheckRequest(BaseModel):
+    force: bool = True
+    version_code: int = 0
+    version_name: str = ""
+    abi: str = ""
+
+
+class UpdateIgnoreRequest(BaseModel):
+    version: str = ""
+    version_code: int = 0
+    version_name: str = ""
+    abi: str = ""
+
+
+def _cur_override(vc: int = 0, vn: str = "", abi: str = "") -> dict | None:
+    if vc > 0 or vn or abi:
+        return {"version_code": vc, "version_name": vn, "abi": abi}
+    return None
+
+
+@app.get("/api/update")
+def update_status(vc: int = 0, vn: str = "", abi: str = "", auto: int = 1):
+    """当前版本与更新状态；超过检查间隔时在后台静默检查一次，不阻塞面板。"""
+    ov = _cur_override(vc, vn, abi)
+    if auto:
+        update_mgr.check_async_if_stale(ov)
+    return update_mgr.snapshot(ov)
+
+
+@app.post("/api/update/check")
+def update_check(req: UpdateCheckRequest | None = None):
+    req = req or UpdateCheckRequest()
+    return update_mgr.check(force=req.force, cur_override=_cur_override(req.version_code, req.version_name, req.abi))
+
+
+@app.post("/api/update/ignore")
+def update_ignore(req: UpdateIgnoreRequest):
+    return update_mgr.set_ignored(req.version, cur_override=_cur_override(req.version_code, req.version_name, req.abi))
+
+
+@app.post("/api/fault/export")
+def fault_export(req: FaultExportRequest | None = None):
+    """One tap for players (2026-12-09): pack a fault so it can be sent to whoever maintains the game pack.
+    2026-12-10: the player never sees the screenshots, the zip is the only way out; any run in 逐轮记录 can be packed."""
+    run = req.run if req else ""
+    if run:
+        folder = ROOT / "runs" / run
+        if not re.fullmatch(r"\d{8}_\d{6}", run) or not folder.is_dir():
+            return JSONResponse({"ok": False, "error": "没有这一轮的记录"}, status_code=400)
+    else:
+        folder = Path((engine.fault or {}).get("folder") or "")
+        if not engine.fault or not folder.is_dir():
+            return JSONResponse({"ok": False, "error": "现在没有故障包"}, status_code=400)
+    try:
+        path, outside = fault_pack(folder, [Path("/sdcard/Download/AutoLab")] if MOBILE else [])
+    except OSError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    if outside:
+        return {"ok": True, "name": path.name, "saved": f"已存到手机「下载/AutoLab/{path.name}」"}
+    return {"ok": True, "name": path.name, "url": f"/runs/{folder.name}/{path.name}"}
+
+
+@app.post("/api/start")
+def start(req: StartRequest):
+    known = {s["id"] for s in engine.segments}
+    ids = [i for i in req.segments if i in known]
+    if not ids:
+        return JSONResponse({"ok": False, "error": "没有选中任何段落"}, status_code=400)
+    if not engine.start(ids, managed_power=req.managed_power, label=req.label or "手动", slot=req.slot):
+        return JSONResponse({"ok": False, "error": "已经在运行中"}, status_code=409)
+    return {"ok": True}
+
+
+@app.post("/api/resume")
+def resume():
+    """Pick up what earlier runs this game day left undone (stopped / failed / never reached)."""
+    ids = engine.pending_ids()
+    if not ids:
+        return JSONResponse({"ok": False, "error": "今天没有没做完的"}, status_code=400)
+    # 标上是补哪几次定时的（「续接 23:10」），面板「正在跑」那行才看得出是几点那轮（用户 2026-12-02）
+    times = sorted({m[0] for x in (engine.pending() or {}).get("labels", []) if (m := re.match(r"\d{1,2}:\d{2}", x))})
+    if not engine.start(ids, label=" ".join(["续接", *times])):
+        return JSONResponse({"ok": False, "error": "已经在运行中"}, status_code=409)
+    return {"ok": True, "segments": ids}
+
+
+@app.post("/api/pending/clear")
+def pending_clear():
+    engine.clear_pending()
+    return {"ok": True}
+
+
+@app.post("/api/stop")
+def stop():
+    engine.stop()
+    return {"ok": True}
+
+
+@app.post("/api/takeover")
+def takeover():
+    """虚拟屏模式：把正在后台跑的游戏搬到平板屏幕上交给玩家，并停掉这一轮。"""
+    moved, text = engine.takeover()
+    return {"ok": True, "moved": moved, "message": text}
+
+
+@app.post("/api/giveback")
+def giveback():
+    """接管过后：把手机屏幕上的游戏原样搬回后台屏幕，接着做今天没做完的。"""
+    ok, text = engine.give_back()
+    if not ok:
+        return JSONResponse({"ok": False, "error": text}, status_code=409)
+    return {"ok": True, "message": text}
+
+
+def already_running(port: int = PORT) -> bool:
+    """True if our own panel (not some other program) already answers on the port."""
+    import json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://{HOST}:{port}/api/state", timeout=2) as r:
+            return "segments" in json.load(r)
+    except (OSError, ValueError):
+        return False
+
+
+WINDOW_DIP = (1000, 618)   # 初始窗口尺寸（逻辑像素），和 MaaEnd（MXU 默认窗口）差不多大（用户 2026-12-01）；屏幕更小时按工作区缩
+
+
+def _panel_windows() -> set[int]:
+    """Visible top-level windows that show this panel (title from panel.html, or the bare URL while loading)."""
+    import ctypes
+    from ctypes import wintypes
+    u, found = ctypes.windll.user32, set()
+
+    def cb(h, _):
+        n = u.GetWindowTextLengthW(h)
+        if n and u.IsWindowVisible(h):
+            buf = ctypes.create_unicode_buffer(n + 1)
+            u.GetWindowTextW(h, buf, n + 1)
+            if any(n in buf.value for n in ("AutoLab", "YOAuto", "EroAuto")) or f"{HOST}:{PORT}" in buf.value or f"{HOST}:{WATCH_PORT}" in buf.value:
+                found.add(h)
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)(cb), 0)
+    return found
+
+
+def _fit_new_window(before: set[int]) -> None:
+    """Edge remembers the last --app window size and ignores --window-size, so the panel could open
+    at whatever size it was last dragged to. Put the new window at WINDOW_DIP, centred in the work area."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))      # per-monitor v2: real pixels
+    for _ in range(40):
+        time.sleep(0.25)
+        new = _panel_windows() - before
+        if new:
+            break
+    else:
+        return
+    h = new.pop()
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+    mi = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+    u.GetMonitorInfoW(u.MonitorFromWindow(h, 2), ctypes.byref(mi))   # 2 = nearest monitor
+    wa, scale = mi.rcWork, (u.GetDpiForWindow(h) or 96) / 96
+    ww, wh = wa.right - wa.left, wa.bottom - wa.top
+    margin = round(8 * scale)
+    w = min(ww - 2 * margin, round(WINDOW_DIP[0] * scale))
+    hh = min(wh - 2 * margin, round(WINDOW_DIP[1] * scale))
+    u.ShowWindow(h, 9)                                        # SW_RESTORE (not minimized / maximized)
+    u.SetWindowPos(h, 0, wa.left + (ww - w) // 2, wa.top + (wh - hh) // 2, w, hh, 0x0004 | 0x0040)  # NOZORDER|SHOWWINDOW
+    u.SetForegroundWindow(h)
+
+
+def open_window(port: int = PORT) -> None:
+    url = f"http://{HOST}:{port}/"
+    edge = shutil.which("msedge") or next((p for p in (
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if Path(p).exists()), None)
+    if edge:
+        before = _panel_windows() if sys.platform == "win32" else set()
+        subprocess.Popen([edge, f"--app={url}", "--window-size=1000,618"])
+        if sys.platform == "win32":
+            threading.Thread(target=_fit_new_window, args=(before,), daemon=True).start()
+    else:
+        import webbrowser
+        webbrowser.open(url)
+
+
+def _link_tablet() -> bool:
+    """Point this PC's WATCH_PORT at the panel the tablet runs for itself. Only a port forward: no screen
+    is created, nothing is tapped."""
+    from .device.adb import DeviceError, _adb
+    try:
+        cfg = yaml.safe_load((ROOT / "config" / "device.yaml").read_text(encoding="utf-8")) or {}
+        for addr in cfg.get("fixed") or []:
+            if f"{addr}\tdevice" not in _adb("devices", check=False):
+                _adb("connect", addr, check=False, timeout=8)
+            try:
+                _adb("forward", f"tcp:{WATCH_PORT}", f"tcp:{PORT}", serial=addr)
+                return True
+            except DeviceError:
+                continue
+    except (DeviceError, OSError, yaml.YAMLError):
+        pass
+    return False
+
+
+def watch_tablet() -> bool:
+    """Default job of the desktop shortcut. False = the tablet's program could not be reached."""
+    if not (_link_tablet() and already_running(WATCH_PORT)):
+        return False
+    open_window(WATCH_PORT)
+    time.sleep(12)
+    while _panel_windows():        # Wi-Fi drops lose the forward: keep it up while a window is open
+        _link_tablet()
+        time.sleep(15)
+    return True
+
+
+def _ask_pc_mode() -> bool:
+    import ctypes
+    return ctypes.windll.user32.MessageBoxW(
+        0, "连不上平板上的 AutoLab。\n"
+           "检查：平板和电脑在同一个 Wi-Fi；平板 Termux 里 gp status 显示在运行。\n\n"
+           "要改用备选方式「电脑直接操控平板」吗？\n"
+           "（会占用平板自己的屏幕；平板上的程序恢复后别两边同时跑）",
+        "AutoLab", 0x34 | 0x100) == 6          # warning icon, Yes/No, default No; 6 = Yes
+
+
+def main() -> None:
+    if sys.platform == "win32" and "--pc" not in sys.argv and "--no-window" not in sys.argv:
+        if watch_tablet() or not _ask_pc_mode():
+            return
+    if already_running():      # already running: just bring up another window
+        open_window()
+        return
+    threading.Thread(target=keeper, daemon=True).start()
+    if "--no-window" not in sys.argv:
+        threading.Timer(1.0, open_window).start()
+    log = open(ROOT / "runs" / "app.log", "a", encoding="utf-8")
+    if sys.stdout is None:     # started without a console (pythonw)
+        sys.stdout = sys.stderr = log
+    uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

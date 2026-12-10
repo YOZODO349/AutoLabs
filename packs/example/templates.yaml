@@ -1,0 +1,11 @@
+# 模板：用来认页面的小截图，文件放 templates/<名字>.png，roi 是它在 2560x1600 上可能出现的范围 [x, y, 宽, 高]。
+# 示例包不用模板（只用文字识别），所以这里是空的。写法：
+#
+# home_avatar:
+#   roi: [0, 0, 900, 340]
+#   threshold: 0.88        # 可选，默认阈值见 src/gamepilot/vision.py
+#   strokes: true          # 可选：只比亮色笔画、不看底图（底图每个版本都换的标题页用）
+#
+# pages:                   # 可选：页面名 → 认到哪个模板算在这一页（页面名不能和模板同名）
+#   home: [home_avatar]
+pages: {}

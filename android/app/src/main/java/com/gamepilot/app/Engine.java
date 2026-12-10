@@ -1,0 +1,125 @@
+package com.gamepilot.app;
+
+import android.content.Context;
+import android.content.pm.PackageInfo;
+
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/**
+ * 引擎（Python 程序）的安装、启动、探活。
+ *
+ * 引擎以 shell 身份跑在 /data/local/tmp/gamepilot（shell 能执行那里的程序，App 自己的目录不行）：
+ *   usr/   Python 运行环境（APK 里的 assets/runtime.tar.gz）
+ *   app/   引擎代码 + 游戏包（assets/app.tar.gz）；runs/ 和 config/*.json 是状态，更新时保留
+ *   gp.sh  开关脚本（start / stop / status），引擎意外退出会自己重启
+ * 面板就是引擎自己的网页 http://127.0.0.1:47820 ，App 用 WebView 显示它。
+ */
+final class Engine {
+    static final String DIR = "/data/local/tmp/gamepilot";
+    static final String PANEL = "http://127.0.0.1:47820/";
+    // 运行环境换了（重打 runtime.tar.gz）就改这个，手机上才会重新解压那 150 MB
+    static final String RUNTIME_VERSION = "py3.14.10-termux-20261202";
+
+    private Engine() {}
+
+    static boolean alive() {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(PANEL + "api/state").openConnection();
+            c.setConnectTimeout(1500);
+            c.setReadTimeout(3000);
+            int code = c.getResponseCode();
+            c.disconnect();
+            return code == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 引擎正在跑任务（或问不到）：这时候不能停它换代码。 */
+    static boolean busy() {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(PANEL + "api/state").openConnection();
+            c.setConnectTimeout(1500);
+            c.setReadTimeout(5000);
+            byte[] body = c.getInputStream().readAllBytes();
+            c.disconnect();
+            return new String(body, "UTF-8").contains("\"status\":\"running\"");
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** 这个 APK 的代码版本：每次重装（哪怕版本号没改）都不一样，手机上的引擎代码就跟着更新。 */
+    static String appVersion(Context ctx) {
+        try {
+            PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            return pi.getLongVersionCode() + "-" + pi.lastUpdateTime;
+        } catch (Exception e) {
+            return "unknown";
+        }
+    }
+
+    static boolean installed(Context ctx) {
+        Shell.Result r = Shell.run("cat " + DIR + "/usr/.version " + DIR + "/app/.version 2>/dev/null", 10);
+        return r.out.equals(RUNTIME_VERSION + "\n" + appVersion(ctx));
+    }
+
+    static String apkMetaJson(Context ctx) {
+        long code = AppUpdater.currentVersionCode(ctx);
+        String name = AppUpdater.currentVersionName(ctx).replace("\\", "\\\\").replace("\"", "\\\"");
+        String abi = AppUpdater.primaryAbi().replace("\\", "\\\\").replace("\"", "\\\"");
+        return "{\"version_code\":" + code + ",\"version_name\":\"" + name + "\",\"abi\":\"" + abi + "\"}";
+    }
+
+    static void ensureApkMeta(Context ctx) {
+        String meta = apkMetaJson(ctx);
+        String sh = "G=" + DIR + "\n"
+                + "[ -d $G/app ] || exit 0\n"
+                + "if [ \"$(cat $G/app/.apk_meta.json 2>/dev/null)\" != '" + meta + "' ]; then\n"
+                + "  printf '%s' '" + meta + "' > $G/app/.apk_meta.json.tmp && mv $G/app/.apk_meta.json.tmp $G/app/.apk_meta.json\n"
+                + "fi";
+        Shell.run(sh, 10);
+    }
+
+    /** 从 APK 里把运行环境和代码解到 /data/local/tmp/gamepilot；先解到临时目录验完再切换，防止中断变砖。 */
+    static Shell.Result install(Context ctx) {
+        String apk = ctx.getApplicationInfo().sourceDir;
+        String meta = apkMetaJson(ctx);
+        String sh = "set -e; G=" + DIR + "; APK='" + apk + "'\n"
+                + "mkdir -p $G/app $G/app/config $G/tmp\n"
+                + "rm -rf $G/app/.staging\n"
+                + "mkdir -p $G/app/.staging\n"
+                + "unzip -p \"$APK\" assets/app.tar | tar -xf - -C $G/app/.staging\n"
+                + "[ -d $G/app/.staging/src/gamepilot ]\n"
+                + "[ -f $G/gp.sh ] && sh $G/gp.sh stop >/dev/null 2>&1 || true\n"
+                + "if [ \"$(cat $G/usr/.version 2>/dev/null)\" != '" + RUNTIME_VERSION + "' ]; then\n"
+                + "  rm -rf $G/usr.new; mkdir -p $G/usr.new\n"
+                + "  unzip -p \"$APK\" assets/runtime.tar | tar -xf - -C $G/usr.new\n"
+                + "  [ -d $G/usr.new/usr ]\n"
+                + "  rm -rf $G/usr.prev; [ -d $G/usr ] && mv $G/usr $G/usr.prev || true\n"
+                + "  mv $G/usr.new/usr $G/usr && rm -rf $G/usr.new $G/usr.prev\n"
+                + "  echo '" + RUNTIME_VERSION + "' > $G/usr/.version\n"
+                + "fi\n"
+                + "rm -rf $G/app/.prev; mkdir -p $G/app/.prev\n"
+                + "for d in src packs vendor; do\n"
+                + "  [ -e $G/app/$d ] && mv $G/app/$d $G/app/.prev/$d || true\n"
+                + "  [ -e $G/app/.staging/$d ] && mv $G/app/.staging/$d $G/app/$d || true\n"
+                + "done\n"
+                + "if [ -d $G/app/.staging/config ]; then cp -f $G/app/.staging/config/* $G/app/config/ 2>/dev/null || true; fi\n"
+                + "unzip -p \"$APK\" assets/gp.sh > $G/gp.sh.tmp && mv $G/gp.sh.tmp $G/gp.sh\n"
+                + "printf '%s' '" + meta + "' > $G/app/.apk_meta.json.tmp && mv $G/app/.apk_meta.json.tmp $G/app/.apk_meta.json\n"
+                + "echo '" + appVersion(ctx) + "' > $G/app/.version\n"
+                + "rm -rf $G/app/.prev $G/app/.staging\n"
+                + "echo installed";
+        return Shell.run(sh, 600);
+    }
+
+    static Shell.Result start() {
+        return Shell.run("sh " + DIR + "/gp.sh start", 20);
+    }
+
+    static Shell.Result stop() {
+        return Shell.run("sh " + DIR + "/gp.sh stop", 20);
+    }
+}

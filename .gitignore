@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+runs/
+# per-device and per-player settings
+config/device.yaml
+config/*.json
+# release signing
+keystore.properties
+*.jks
+*.keystore

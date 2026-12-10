@@ -1,0 +1,16 @@
+# 版本更新检测配置（路线 A：自动检测新版，由用户决定是否下载安装）
+# 支持两种更新源，优先用静态清单（国内直连快），失败或留空时回退 GitHub Releases。
+# 两者都留空时，程序不会发任何联网请求，面板里会提示「尚未配置更新地址」。
+
+# 主源：静态 HTTPS 的 version.json 地址（如 Cloudflare R2 / 自建静态站点 / 对象存储）
+# 可用 tools/make_version_json.py 生成。
+manifest_url: ""
+
+# 备源：GitHub 仓库名，格式 "owner/repo"（查 releases/latest 的最新 APK）
+github_repo: ""
+
+# 自动检查间隔（小时）；面板里随时可以手动点「检查更新」
+check_interval_hours: 6
+
+# 单次检查超时（秒），超时静默跳过，不拖慢面板
+timeout_s: 4

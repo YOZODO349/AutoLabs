@@ -1,0 +1,10 @@
+.gradle/
+build/
+app/build/
+local.properties
+runtime/
+app/src/main/assets/runtime.tar.gz
+app/src/main/assets/app.tar.gz
+keystore.properties
+*.jks
+*.keystore
