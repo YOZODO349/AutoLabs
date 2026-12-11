@@ -7,7 +7,7 @@
 <script>try { document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("gp-scheme") ?? "light dark"; } catch {}</script>
 <meta name="theme-color" content="#ffffff">
 <title>AutoLab</title>
-<link rel="icon" type="image/png" href="/icon.png">
+<link rel="icon" type="image/png" href="/icon.png?v=1211b">
 <style>
 /* ======================================================================
    干净简洁：中性暖灰底 + 墨色主按钮 + 一个鸢尾蓝强调色（选中、下一次、焦点）。
@@ -540,6 +540,12 @@ html.is-running #doing { border-color: color-mix(in oklab, var(--neon-a) 55%, va
 .arr-note { display: block; font-size: 12px; color: var(--accent); }
 .arr-pick button small.arr-note { color: var(--accent); }
 .arr-info { border-top: 1px solid var(--line); grid-template-columns: auto minmax(0, 1fr); }
+.arr-stages { display: grid; gap: 8px; margin: 0 0 14px; } .arr-stages > b { font-size: 15px; } .arr-stages > small { font-size: 12px; color: var(--muted); }
+.arr-stages > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.arr-stages button { display: grid; gap: 1px; padding: 8px 6px; border-radius: 10px; border-color: var(--line); text-align: center; }
+.arr-stages button b { font-size: 15px; } .arr-stages button small { font-size: 12px; color: var(--muted); }
+.arr-stages button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent) inset; }
+#arr-more .dia-row { border-top: 1px solid var(--line); padding: 10px 0; }
 .arr-pick button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent) inset; }
 /* ---------- 配置栏（2026-12-04 用户：按大类点开勾要做的，程序自己排进各次登录按时跑）---------- */
 h2.sec { margin: 6px 2px -4px; font-size: 12.5px; }
@@ -619,6 +625,9 @@ li.skip .irow .when { color: var(--faint); }
 .slot-items > summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px; font-size: 13px; cursor: pointer; list-style: none; }
 .slot-items > summary::-webkit-details-marker { display: none; }
 .slot-items > summary b { font-weight: 600; } .slot-items > summary small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* 有几样变化：标题后一个红点写数字，不写「N 样有变化 / 都没变」（用户 2026-12-12：用户看得懂，别全说出来）*/
+.cnt-badge { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center; background: #e5382f; color: #fff;
+  font: 600 11px/1 var(--num); font-style: normal; font-variant-numeric: tabular-nums; margin-left: -2px; }
 .slot-items > summary::after { content: "›"; margin-left: auto; color: var(--muted); transition: rotate .15s; }
 .slot-items[open] > summary::after { rotate: 90deg; }
 .slot-items > .shots { padding: 0 4px 4px; }
@@ -642,7 +651,7 @@ li.skip .irow .when { color: var(--faint); }
 #ends li.art { border: 0; margin: 6px 0; padding: 12px 14px; border-radius: 10px; color: #fff; min-height: 58px; align-items: center;
   background: linear-gradient(90deg, rgb(0 0 0 / .38), rgb(0 0 0 / .08) 60%, rgb(0 0 0 / .3)), var(--art) center / cover no-repeat, #444; }
 #ends li.art .e-name { font-size: 15px; text-shadow: 0 1px 3px rgb(0 0 0 / .5); }
-#ends li.art .e-sub, #ends li.art .e-what { color: rgb(255 255 255 / .86); text-shadow: 0 1px 2px rgb(0 0 0 / .5); }
+#ends li.art .e-sub, #ends li.art .e-what { color: #fff; font-weight: 600; text-shadow: 0 1px 3px rgb(0 0 0 / .75); }
 #ends li.art .e-left { color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / .5); }
 #ends li.art.soon .e-left { color: #ffe1a3; } #ends li.art.last .e-left { color: #ffc2c2; } #ends li.art.over { filter: grayscale(.7); }
 /* 历史记录留多久 / 手动删（用户 2026-12-07）：查阅栏最下面一张小卡 */
@@ -774,7 +783,7 @@ button.srow::after { content: "›"; color: var(--faint); font-size: 18px; line-
 .empty small { font-size: 12.5px; text-wrap: pretty; }
 .empty button { margin-top: 8px; }
 .about-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; align-items: center; padding: 12px 14px; }
-.about-head svg { grid-row: span 2; }
+.about-head svg, .about-head img { grid-row: span 2; }
 .about-head b { font-size: 15px; } .about-head small { font-size: 12px; color: var(--muted); }
 details.lic { padding: 0 14px 12px; font-size: 12.5px; color: var(--muted); }
 details.lic summary { cursor: pointer; padding: 11px 0; font-size: 14px; color: var(--text); list-style: none; display: flex; }
@@ -857,7 +866,7 @@ details.desc p.tip { color: var(--warn); font-weight: 600; }
 <body>
 <header>
   <div class="brand">
-    <img class="logo" src="/icon.png" width="26" height="26" alt="">
+    <img class="logo" src="/icon.png?v=1211b" width="26" height="26" alt="">
     <h1>AutoLab</h1>
   </div>
   <button id="game-btn" class="game-btn" type="button" aria-haspopup="menu" aria-expanded="false" commandfor="game-menu" command="toggle-popover" title="切换游戏">
@@ -959,7 +968,8 @@ details.desc p.tip { color: var(--warn); font-weight: 600; }
   <form method="dialog">
     <h3 id="arr-title">降临的体力花在哪</h3>
     <div class="arr-pick" id="arr-pick"></div>
-    <div class="row"><button type="button" id="arr-cancel">取消</button></div>
+    <div id="arr-more"></div>
+    <div class="row"><button type="button" class="primary" id="arr-cancel">完成</button></div>
   </form>
 </dialog>
 <dialog id="upd-dialog" aria-labelledby="upd-title">
@@ -1067,7 +1077,7 @@ details.desc p.tip { color: var(--warn); font-weight: 600; }
         </section>
         <section class="group" aria-labelledby="sg-about"><h3 id="sg-about">关于</h3>
           <div class="about-head">
-            <svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="7" fill="var(--ink)"/><path d="M10 7.5l6.5 4.5-6.5 4.5z" fill="var(--on-ink)"/></svg>
+            <img src="/icon.png?v=1211b" width="40" height="40" alt="">
             <b>AutoLab</b><small>游戏日常自动化：只看屏幕、点屏幕，不改游戏数据</small>
           </div>
           <details class="lic"><summary>开源许可</summary>
@@ -1272,7 +1282,7 @@ function slotItems(d, s) {
     const all = r.shots.flatMap(x => x.items || []), n = all.filter(cntChanged).length;
     const who = r.label.replace(/^\d{1,2}:\d{2} /, ""), tag = who === "定时" && r.at === s.time ? "" : `${who} ${r.at}`;
     return `<details class="slot-items" data-items="${esc(r.dir)}" ${open ? "open" : ""}>
-      <summary><b>道具前后对比</b><small>${tag ? esc(tag) + " · " : ""}${live ? "进行中" : all.length ? n ? `${n} 样有变化` : "都没变" : `${r.shots.length} 处没读出数字`}</small></summary>
+      <summary><b>道具前后对比</b>${n && !live ? `<i class="cnt-badge" aria-label="${n} 样有变化">${n}</i>` : ""}<small>${tag ? esc(tag) + (live || !all.length ? " · " : "") : ""}${live ? "进行中" : all.length ? "" : `${r.shots.length} 处没读出数字`}</small></summary>
       ${shotsHTML(r.shots, live)}</details>`;
   }).join("");
 }
@@ -1299,7 +1309,7 @@ function render(st) {
   DEV = st.device_word || "平板";
   chip($("c-dev"), d.asleep ? null : d.connected, DEV + (d.asleep ? "息屏" : d.connected ? "在线" : "离线"));
   const noGame = d.connected && d.game_installed === false;
-  chip($("c-game"), d.connected ? d.game_running : null, noGame ? "未装游戏" : d.game_running ? "游戏运行" : "游戏未开");
+  chip($("c-game"), d.connected && (d.game_running || noGame) ? d.game_running : null, noGame ? "未装游戏" : d.game_running ? "游戏运行" : "游戏未开");
   $("no-game").hidden = !noGame;
   if (noGame) $("no-game").innerHTML = `<b>手机上没找到 ${esc(st.game || "这个游戏")}</b><span>先在手机上装好游戏、自己登录一次，再回来开始；没装之前到点运行也会直接停下</span>`;
   $("c-dev").title = d.error || "";
@@ -1376,14 +1386,14 @@ function renderFault(f) {
   if (!f) return;
   $("fault").innerHTML = `<strong class="s-failed">故障：${esc(f.segment)}${f.step ? " · " + esc(f.step) : ""}</strong>
     <div>${esc(f.reason)}</div>
-    <div class="ask">这一步没做成。把出错那一刻的画面和日志压成一个 zip，不用打开看，发给会修的人或贴到项目的 Issues：
+    <div class="ask">
       ${exportCtl(f.run || "", "fault-out", true)}</div>`;
 }
 // 导出故障包（用户 2026-12-10：截图不给用户看，直接压成 zip 导出）：当前的故障，或「逐轮记录」里出过故障的那一轮
 const exportMsg = new Map();   // 哪一轮导出过、存在哪（逐轮记录每隔几秒重画，重画后照旧显示）
 function exportCtl(run, id, primary = false) {
   const msg = exportMsg.get(run) || "";
-  return `<button type="button" class="small${primary ? " primary" : ""}" data-export="${esc(run)}" data-out="${esc(id)}">导出故障包</button>
+  return `<button type="button" class="small${primary ? " primary" : ""}" data-export="${esc(run)}" data-out="${esc(id)}">报告日志</button>
     <span class="out" id="${esc(id)}" role="status">${esc(msg)}</span>
     <span class="copy" ${msg ? "" : "hidden"}><button type="button" class="small" command="--copy" commandfor="${esc(id)}">复制位置</button><span class="tip" role="status"></span></span>`;
 }
@@ -1851,10 +1861,24 @@ function arrCat() {
   const cat = arrSpec()?.catalog || {};
   return { cat, areas: Object.fromEntries((cat.areas || []).map(a => [a.id, a])), events: cat.events || [] };
 }
-function arrNow() {     // 现在选的活动（只选一个，关卡自动最高）
-  const spec = arrSpec(), v = lastOptions[spec?.id], { events } = arrCat();
-  const it = (Array.isArray(v) && v.length ? v : spec?.default || [])[0];
-  return events.find(e => e.id === it?.ev);
+function arrPlan() {    // 面板存的清单第一条 {ev, stage, times, down}
+  const spec = arrSpec(), v = lastOptions[spec?.id];
+  return (Array.isArray(v) && v.length ? v : spec?.default || [])[0];
+}
+function arrNow() {     // 现在选的活动（只选一个）
+  const it = arrPlan();
+  return arrCat().events.find(e => e.id === it?.ev);
+}
+function arrStage(ev) {   // 选的第几关（游戏 B 2026-12-11 起能选前面的关；没选过＝最高一关）
+  const n = Number(arrPlan()?.stage) || 0, top = (ev?.stages || []).length;
+  return n >= 1 && n <= top ? n : top;
+}
+// 目录里写的结束时间已过（GMT+8）：选关窗里不再列，选着的也会被引擎自动降级改扫别的（用户 2026-12-11）
+function evEnded(ev) {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?$/.exec(String(ev?.until || "").trim());
+  if (!m) return false;
+  const end = Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0) - 8, +(m[5] || 0)) / 1000;
+  return end <= Date.now() / 1000 + clockSkew;
 }
 function arrWhere(ev) {
   const { cat, areas } = arrCat(), a = areas[ev.area];
@@ -1865,7 +1889,8 @@ function arrCard() {
   if (!arrSpec()) return "";
   const { cat } = arrCat(), ev = arrNow(), a = ev && arrCat().areas[ev.area];
   const pic = evArt(ev) || (cat.art ? evArt({ art: cat.art, name: cat.event?.name || "" }) : "") || (a?.icon ? gi(a.icon, a.card) : gi("hourglass", "event"));
-  const name = ev ? [cat.event?.name, ev.label, ev.name].filter(Boolean).join(" · ") : "还没选";
+  const many = (ev?.stages || []).length > 1 && ev?.kind !== "ruins";   // 遗迹活动不选关（用户 2026-12-12）：程序从最高关往下自动找能扫的
+  const name = ev ? [cat.event?.name, ev.label, ev.name, many ? `关卡${arrStage(ev)}` : ""].filter(Boolean).join(" · ") + (evEnded(ev) ? "（已结束，会自动改扫别的）" : "") : "还没选";
   const info = (cat.info || []).map(i => `<div class="arr-one arr-info">${i.art ? evArt(i) : ""}<span class="t"><b>${esc(i.name)}</b></span></div>`).join("");
   return `<article class="slot"><div class="arr-one">${pic}
       <span class="t"><small>${withIcons(cat.title || "降临的体力花在")}</small><b>${esc(name)}</b></span>
@@ -1886,24 +1911,40 @@ async function saveOpt(id, value) {
   const d = await post("/api/options", { values: { [id]: value } });
   if (d) { lastOptions = d.options; planKey = ""; rerender(); }
 }
+function arrItem() {     // 选关卡片所在的那一项任务（游戏 B「降临 › 扫降临」）
+  const id = arrSpec()?.id;
+  for (const c of lastState?.categories || []) for (const i of c.items) if ((i.opts || []).includes(id)) return { c, i };
+  return null;
+}
 function openArr() {
-  const { cat, areas, events } = arrCat(), cur = arrNow();
-  $("arr-title").innerHTML = withIcons(cat.pick_title || "降临的体力花在哪");
-  $("arr-pick").innerHTML = events.map(e => { const a = areas[e.area]; return a && a.pick !== false ? `<button type="button" class="${e.art ? "has-art" : a.icon ? "" : "no-icon"}" data-arr-ev="${esc(e.id)}" aria-pressed="${cur?.id === e.id}">
-    ${evArt(e) || (a.icon ? gi(a.icon, a.card) : "")}<b>${esc(e.label || e.name)}</b><small>${e.label ? `${esc(e.name)} · ` : ""}${e.cost ? withIcons(`每次 ${e.cost} 精力`) : esc(arrWhere(e))}</small>${tokenLine(e)}${e.note ? `<small class="arr-note">${esc(e.note)}</small>` : ""}</button>` : ""; }).join("");
+  renderArr();
   $("arr-dialog").showModal();
 }
-$("arr-pick").addEventListener("click", async e => {
-  const id = e.target.closest("[data-arr-ev]")?.dataset.arrEv, ev = arrCat().events.find(x => x.id === id);
+function renderArr() {
+  const { cat, areas, events } = arrCat(), cur = arrNow();
+  $("arr-title").innerHTML = withIcons(cat.pick_title || "降临的体力花在哪");
+  $("arr-pick").innerHTML = events.map(e => { const a = areas[e.area]; return a && a.pick !== false && !evEnded(e) ? `<button type="button" class="${e.art ? "has-art" : a.icon ? "" : "no-icon"}" data-arr-ev="${esc(e.id)}" aria-pressed="${cur?.id === e.id}">
+    ${evArt(e) || (a.icon ? gi(a.icon, a.card) : "")}<b>${esc(e.label || e.name)}</b><small>${e.label ? `${esc(e.name)} · ` : ""}${e.cost ? withIcons(`每次 ${e.cost} 精力`) : esc(arrWhere(e))}</small>${tokenLine(e)}${e.note ? `<small class="arr-note">${esc(e.note)}</small>` : ""}</button>` : ""; }).join("");
+  // 游戏 B（用户 2026-12-11）：高级关卡有难度，有的玩家只通关了前几关——前面的关也能选，选了就反复扫那一关（体力不够那关时照旧往低一关降）
+  const stages = cur && !evEnded(cur) ? cur.stages || [] : [], at = arrStage(cur);
+  const rows = stages.length > 1 && cur?.kind !== "ruins" ? `<div class="arr-stages"><b>扫哪一关</b><div>${stages.map((c, k) => `<button type="button" data-arr-stage="${k + 1}" aria-pressed="${k + 1 === at}">
+      <b>关卡${k + 1}</b>${c ? `<small>${withIcons(`每次 ${c} 体力`)}</small>` : ""}</button>`).join("")}</div>
+      <small>没通关的关扫不了，程序会自动往低一关降</small></div>` : "";
+  const more = (arrItem()?.i.opts || []).filter(id => id !== arrSpec()?.id).map(optCtl).join("");
+  $("arr-more").innerHTML = rows + more;
+}
+$("arr-dialog").addEventListener("click", async e => {
+  const evId = e.target.closest("[data-arr-ev]")?.dataset.arrEv, n = Number(e.target.closest("[data-arr-stage]")?.dataset.arrStage);
+  const ev = evId ? arrCat().events.find(x => x.id === evId) : n ? arrNow() : null;
   if (!ev) return;
-  await saveOpt(arrSpec().id, [{ ev: ev.id, stage: (ev.stages || []).length, times: 0, down: true }]);   // 自动最高一关，体力不够往下降
-  $("arr-dialog").close();
+  await saveOpt(arrSpec().id, [{ ev: ev.id, stage: n || (ev.stages || []).length, times: 0, down: true }]);   // 换活动＝最高一关；体力不够往下降
+  renderArr();
 });
 $("arr-cancel").onclick = () => $("arr-dialog").close();
 // 选项控件（加减、勾、填字、换降临）在任务页和底部弹层里都有：事件挂在整页上
 document.addEventListener("click", e => {
   const b = e.target.closest("button");
-  if (!b || !b.closest("#plan, #item-sheet")) return;
+  if (!b || !b.closest("#plan, #item-sheet, #arr-more")) return;
   if (b.id === "arr-change") openArr();
   else if (b.dataset.dia) {
     const o = lastSpec.find(x => x.id === b.dataset.dia), v = Number(lastOptions[o.id] ?? o.default ?? 0);
@@ -2011,6 +2052,9 @@ $("plan").addEventListener("click", e => {
   if (more) { e.preventDefault(); openSheet(more.dataset.sheet); return; }
   const id = e.target.closest("[data-cat-open]")?.dataset.catOpen;
   if (!id) return;
+  // 大类里只有选关那一项（游戏 B「降临」）：点开直接弹选关窗，不再多一层子目录（用户 2026-12-11）
+  const only = (lastState?.categories || []).find(c => c.id === id)?.items;
+  if (only?.length === 1 && arrItem()?.i === only[0]) { openArr(); return; }
   catOpen.has(id) ? catOpen.delete(id) : catOpen.add(id);
   planKey = "";
   rerender();
@@ -2302,7 +2346,7 @@ $("pv-fps").addEventListener("click", e => { const v = +e.target.closest("[data-
 let pvTimer = 0, pvBusy = false, pvUrl = "";
 function pvWanted() { return PV.on && curView === "home" && !document.hidden && running; }
 function pvTick() {
-  $("preview").hidden = !PV.on;
+  $("preview").hidden = !PV.on || !running;   // 没在跑时不占地方（原来待机时首页上半屏是一块黑的）
   const live = pvWanted();
   $("pv-state").textContent = !live ? "待机" : "运行中";
   $("pv-state").classList.toggle("live", live);
@@ -2503,8 +2547,8 @@ const GUIDE = [
     text: "列出每项的状态和失败原因；点「几/几 步」展开步骤，点「道具前后对比」看资源变化。有没做完的点「补跑」，已做过的不会重跑。" },
   { tab: "home", sel: "#ends", when: () => !!lastState?.deadlines?.length, title: "活动倒计时",
     text: "运行经过活动页时自动读取的官方结束时间，本地实时倒计时；还没进过的活动暂不显示。" },
-  { tab: "home", sel: () => lastState?.fault ? "#fault" : "#status", title: "报错与故障包",
-    text: () => `运行报错时，${lastState?.fault ? "这里" : "这里下方"}会出现红框和「导出故障包」，把现场截图和日志打包成 zip${lastState?.mobile ? "，存到手机「下载/AutoLab」" : ""}。反馈问题时直接附上这个包就行。` },
+  { tab: "home", sel: () => lastState?.fault ? "#fault" : "#status", title: "报错",
+    text: () => `运行报错时，${lastState?.fault ? "这里" : "这里下方"}会出现红框，点「报告日志」。` },
   { tab: "set", sel: "#sg-pv", title: "实时画面",
     text: "想在首页小窗里看游戏正在跑的画面，就在这里打开（默认关，开着更耗电）。清晰度和刷新快慢也在这里调。" },
   { tab: "set", sel: "#upd-open", title: "检查更新",

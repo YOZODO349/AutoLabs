@@ -107,6 +107,8 @@ class Engine:
         self._ocr = None
         self._shot_no = 0
         self._restarts = 0                     # 这一轮因为回不到主页强制重启过几次游戏（保底，见 _run_segment）
+        self.popups_cleared = 0                # 关过几次全局弹窗（只增不减）
+        self._in_popup = False                 # 正在关全局弹窗（tasks.clear_popup 里自己也要点，别再套一层）
         self.shots: list[dict] = []            # 这一轮完成前 / 完成后的截图（选项 status_shots，见 _status_shots）
         self._shot_run: dict[str, dict] = {}   # 这一轮要截的每处：{item, seen（改得动它的段开跑了几个）, clean（最后一次改动之后截过）}
         self.tablet_asleep = False             # we turned the tablet screen off after a run; don't wake it for the preview
@@ -415,6 +417,12 @@ class Engine:
                     m = self.see(n, frame)
                     if m and m.brightness > self.DIM:
                         return n, m
+                if self.clear_popup(frame):
+                    closed += 1
+                    if closed > 8:
+                        raise NetworkStuck("断线弹窗反复出现")
+                    last = time.monotonic()
+                    continue
                 # nothing we wait for is there: is a known pop-up in the way? (global rules)
                 for n, label in getattr(self.tasks, "INTERRUPTS", []):
                     m = self.see(n, frame, 0.85)
@@ -437,14 +445,42 @@ class Engine:
             last = now
             time.sleep(0.2)
 
+    def clear_popup(self, frame: np.ndarray | None = None) -> tuple[int, int] | None:
+        """Global pop-ups that can show up at any moment (tasks.clear_popup; 游戏 B 2026-12-11 user: the disconnect window).
+        Checked before every tap, before reading text and first thing when a segment gets stuck.
+        Returns where the pop-up was tapped away, or None when there was none."""
+        hook = getattr(self.tasks, "clear_popup", None)
+        if not hook or self._in_popup:
+            return None
+        self._in_popup = True
+        try:
+            hit = hook(self, self.frame() if frame is None else frame)
+            if hit:
+                self.popups_cleared += 1        # 调用的地方可以比前后的数，知道刚才那一下是不是被弹窗吃了
+            return hit
+        finally:
+            self._in_popup = False
+
     def tap(self, x: int, y: int, label: str = "") -> None:
-        """Tap, but never while the spinner is showing."""
+        """Tap, but never while the spinner is showing, and never into a global pop-up (closed first)."""
         t0 = time.monotonic()
-        while self.busy(self.frame()):
-            self.check_stop()
-            if time.monotonic() - t0 > self.SPINNER_LIMIT_S:
-                raise NetworkStuck(f"转圈超过 {self.SPINNER_LIMIT_S} 秒")
-            time.sleep(0.3)
+        cleared = 0
+        while True:
+            frame = self.frame()
+            if self.busy(frame):
+                self.check_stop()
+                if time.monotonic() - t0 > self.SPINNER_LIMIT_S:
+                    raise NetworkStuck(f"转圈超过 {self.SPINNER_LIMIT_S} 秒")
+                time.sleep(0.3)
+                continue
+            hit = self.clear_popup(frame)
+            if not hit:
+                break
+            cleared += 1
+            if cleared > 8:
+                raise NetworkStuck("断线弹窗反复出现")
+            if abs(x - hit[0]) < 300 and abs(y - hit[1]) < 150:
+                return                          # 这一下本来就是去点弹窗按钮的，已经点过了
         with self.dev_lock:
             px, py = self.dev.tap(x, y)
         self.log(f"点击{label}（{px}, {py}）")
@@ -459,9 +495,13 @@ class Engine:
         """A frame with no loading picture on it; reading text under one finds nothing."""
         t0 = time.monotonic()
         announced = False
+        cleared = 0
         while True:
             frame = self.frame()
             if not self.busy(frame):
+                if cleared < 3 and self.clear_popup(frame):
+                    cleared += 1                 # 最多关 3 次：关不掉就把这一帧交回去，由调用的地方按读不到字处理
+                    continue
                 if announced:
                     self.log(f"加载结束（等了 {time.monotonic() - t0:.0f} 秒）")
                 return frame
@@ -614,12 +654,13 @@ class Engine:
 
     # ---- 活动结束倒计时（用户 2026-12-06）：tasks.py 路过活动页时把官方显示的时间读出来，面板按它倒数 ----
     def note_deadline(self, key: str, name: str, roi: tuple[int, int, int, int] | None, kind: str, frame: np.ndarray | None = None,
-                      label: str = "", raw: str | None = None) -> float | None:
+                      label: str = "", raw: str | None = None, expect: float | None = None) -> float | None:
         """Read the game's own countdown (kind "left": 「13d 03:21:25」) or period (kind "period":
         「2026/11/10 11:00～2026/12/08 10:59」) inside roi and remember when the activity ends.
         Never fails the step: unreadable = one log line. Returns the end (timestamp) or None.
         label: what is being counted down to when it is not "the activity ends" (shown on the panel, e.g. 距开始).
-        raw: the text, when the caller has already read it (then roi is not read again)."""
+        raw: the text, when the caller has already read it (then roi is not read again).
+        expect: the end the catalog says; a reading that agrees with it replaces an old one at once (deadlines.record)."""
         try:
             now = time.time()
             raw = (self.ocr_text(roi, frame) if raw is None else raw).strip()
@@ -632,7 +673,7 @@ class Engine:
             if end is None:
                 self.log(f"活动倒计时没读出来「{name}」：{raw[:40] or '（空）'}", "warn")
                 return None
-            how = deadlines.record(self.pack_dir.name, ROOT, key, name, end, raw, kind, now, label)
+            how = deadlines.record(self.pack_dir.name, ROOT, key, name, end, raw, kind, now, label, expect)
             when = datetime.fromtimestamp(end, self.GAME_TZ).strftime("%m-%d %H:%M")
             if how == "doubt":
                 self.log(f"活动倒计时「{name}」这次读到「{raw}」（{when} {what}），和之前记的差得多，先不改，下次再读到一样的才改", "warn")
@@ -755,6 +796,29 @@ class Engine:
             "day": self._game_day(), "since": old.get("since", now), "updated": now, "labels": labels,
             "segments": sorted(merged.values(), key=lambda s: order.index(s["id"])),
         }, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def turn_on_item(self, key: str, why: str = "") -> bool:
+        """Tick an item of the 配置 column back on ("<category>/<item>") and let this run do its steps too
+        (游戏 B荣耀之巅 2026-12-11: un-ticked during the off-season, the new season went two days unplayed). True if it was off."""
+        pack = self.pack_dir.name
+        off = daily.load_items_off(pack, ROOT)
+        if key not in off:
+            return False
+        daily.save_items_off(pack, ROOT, self.flow, [k for k in off if k != key])
+        _, skip = daily.switches(self.flow, daily.load_items_off(pack, ROOT))
+        with self.lock:
+            for seg in self.segments:
+                if seg["status"] == "off":
+                    continue
+                for st in seg["steps"]:
+                    if st["status"] == "off" and st["id"] not in skip.get(seg["id"], ()):
+                        st["status"] = "pending"
+        self.log(f"配置里重新勾上「{key}」{f'：{why}' if why else ''}")
+        return True
+
+    def deadline(self, key: str) -> dict | None:
+        """What was last read off the game for one countdown (runs/deadlines_<pack>.json), or None."""
+        return deadlines.load(self.pack_dir.name, ROOT).get(key)
 
     def wants(self, step_id: str) -> bool:
         """Is this step of the running segment ticked in the panel's 配置 column? (un-ticked steps are "off")."""
@@ -1098,7 +1162,10 @@ class Engine:
 
     def _run_segment(self, seg: dict) -> bool:
         self._segment, self._step = seg, None
-        for attempt in (1, 2):
+        popup_retry = True
+        attempt = 0
+        while attempt < 2:
+            attempt += 1
             with self.lock:
                 seg["status"], seg["detail"] = "running", ""
                 for st in seg["steps"]:
@@ -1111,6 +1178,9 @@ class Engine:
                     seg["status"] = "done"
                 return True
             except NetworkStuck as e:
+                if popup_retry and self._stuck_on_popup(e):
+                    popup_retry, attempt = False, attempt - 1
+                    continue
                 self.log(f"网络卡死（{e}）", "error")
                 if attempt == 2:
                     reason = "重启游戏后网络仍然卡死"
@@ -1125,6 +1195,9 @@ class Engine:
                 reason = str(e)
                 break
             except StepFailed as e:
+                if popup_retry and self._stuck_on_popup(e):
+                    popup_retry, attempt = False, attempt - 1
+                    continue
                 reason = str(e)
                 # 保底（2026-12-04 用户定）：回不到主页、或启动段没进到主页，就强制关掉游戏重开、从头回到主页，再做一次这一段
                 lost = isinstance(e, HomeLost) or seg["id"] == getattr(self.tasks, "BOOT", "boot")
@@ -1151,6 +1224,17 @@ class Engine:
         else:
             self._save_fault(seg, self._step, reason)
         return False
+
+    def _stuck_on_popup(self, e: Exception) -> bool:
+        """一段卡住了，先看是不是断线弹窗挡着（游戏 B 2026-12-11 用户定）：是就点确认，不重启游戏，重做这一段（只给一次）。"""
+        try:
+            if not self.clear_popup():
+                return False
+        except (StepFailed, NetworkStuck, DeviceError, OSError) as x:   # 只是顺手看一眼，看不成照旧按原来的错处理
+            self.log(f"卡住后看断线弹窗没看成：{x}", "warn")
+            return False
+        self.log(f"卡住了（{e}），原来是断线弹窗挡着，已点确认，重做这一段", "warn")
+        return True
 
     def game_maintenance(self, reason: str) -> GameMaintenance:
         """tasks.py 认出维护画面时调：记下来、发手机通知，返回要抛的异常（`raise e.game_maintenance("…")`）。"""

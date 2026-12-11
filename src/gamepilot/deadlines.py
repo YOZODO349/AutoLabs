@@ -18,17 +18,22 @@ GAME_TZ = timezone(timedelta(hours=8))
 SAME_S = 600               # 两次读数算出的结束时刻差在这以内＝同一个（倒计时读数本身差几秒）
 KEEP_ENDED_S = 2 * 86400   # 目录里已经没有的活动，结束后再留两天
 
-_LEFT = re.compile(r"(?:(\d{1,3})\s*[dD天]\s*)?(\d{1,2})\s*[:：]\s*(\d{2})(?:\s*[:：]\s*(\d{2}))?")
+_LEFT = re.compile(r"(?:(\d{1,3})\s*[dD天][\s.,·。、]*)?(\d{1,2})\s*[:：]\s*(\d{2})(?:\s*[:：]\s*(\d{2}))?")
 _STAMP = re.compile(r"(20\d{2})\s*[/.-]\s*(\d{2})\s*[/.-]\s*(\d{2})\s*(\d{1,2})\s*[:：]\s*(\d{2})")
 _UNTIL = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?")
 
 
 def parse_left(text: str) -> int | None:
-    """「13d 03:21:25」/「12d16:58:04」/「03:21:25」→ 剩余秒数；读不成这个样子返回 None。"""
+    """「13d 03:21:25」/「12d16:58:04」/「03:21:25」→ 剩余秒数；读不成这个样子返回 None。
+    OCR 有时在 d 后面多读出一个点「19d.00:40:54」（游戏 B 2026-12-11），也算。
+    OCR 有时把天数排到后面「09:24:42 18d」（游戏 B 2026-12-11 23:35，旧代码丢了 18 天，记成 12-12 结束），也算。"""
     m = _LEFT.search(text or "")
     if not m:
         return None
     d, h, mi, s = (int(x) if x else 0 for x in m.groups())
+    if not m.group(1):
+        tail = re.search(r"(?<![\d:：])(\d{1,3})\s*[dD天]", text[m.end():])
+        d = int(tail.group(1)) if tail else 0
     if h > 23 or mi > 59 or s > 59:
         return None
     return d * 86400 + h * 3600 + mi * 60 + s
@@ -86,11 +91,13 @@ def load(pack: str, root: Path) -> dict:
 
 
 def record(pack: str, root: Path, key: str, name: str, end: float, raw: str, kind: str, now: float | None = None,
-           label: str = "") -> str:
+           label: str = "", expect: float | None = None) -> str:
     """Remember one official reading. Returns "new" / "same" / "changed" / "doubt".
 
     A reading that moves an already known end by more than SAME_S is only believed the second time in a row
-    ("doubt" first): one misread digit must not move the countdown by days.
+    ("doubt" first): one misread digit must not move the countdown by days. Unless it agrees with `expect`
+    (the end flow.yaml's catalog says, from the announcement / survey): then it is believed at once
+    (游戏 B 2026-12-11: the anniversary moved the ruins from 12-16 to 12-30 and the old end stayed up for days).
     """
     now = time.time() if now is None else now
     data = {k: dict(v) for k, v in load(pack, root).items()}
@@ -104,7 +111,7 @@ def record(pack: str, root: Path, key: str, name: str, end: float, raw: str, kin
         # 倒计时每次读都差几秒：结束时刻不动，只记下「刚又核对过」
         data[key], out = {**old, "name": name, "raw": raw, "read_at": round(now), "kind": kind, **({"label": label} if label else {})}, "same"
         data[key].pop("cand", None)
-    elif old.get("cand") and abs(old["cand"]["end"] - end) <= SAME_S:
+    elif (old.get("cand") and abs(old["cand"]["end"] - end) <= SAME_S) or (expect and abs(expect - end) <= SAME_S):
         data[key], out = rec, "changed"
     else:
         data[key], out = {**old, "cand": {"end": round(end), "raw": raw, "read_at": round(now)}}, "doubt"
@@ -138,8 +145,15 @@ def catalog(flow: dict) -> list[dict]:
                 out.append({"id": i.get("id") or i.get("name", ""), "name": i.get("name", ""), "art": i.get("art", ""), "until": i["until"]})
         for ev in cat.get("events") or []:
             if ev.get("until") and areas.get(ev.get("area"), {}).get("pick", True):
-                out.append({"id": ev["id"], "name": ev.get("name", ""), "art": ev.get("art", ""), "until": ev["until"]})
+                out.append({"id": ev["id"], "name": ev.get("name", ""), "art": ev.get("art", ""), "until": ev["until"],
+                            **({"group": ev["group"]} if ev.get("group") else {})})
     return out
+
+
+def groups(flow: dict) -> dict[str, dict]:
+    """Catalog `groups:` — activities shown as one countdown on the panel (游戏 B 2026-12-11: the 12 anniversary ruins
+    all end together, one row 「周年遗迹全家桶」 instead of twelve)."""
+    return {g["id"]: g for o in flow.get("options") or [] for g in (o.get("catalog") or {}).get("groups") or [] if g.get("id")}
 
 
 def _stamp(ts: float) -> str:
@@ -162,15 +176,36 @@ def listing(flow: dict, pack: str, root: Path, now: float | None = None) -> list
             got = None                                 # 读到的是上一期的，目录已经换成新一期
         if got:
             item |= {"src": "game", "end": got["end"], "exact": True, "raw": got.get("raw", ""),
-                     "kind": got.get("kind", ""), "read_at": _stamp(got["read_at"]), "label": got.get("label", "")}
+                     "kind": got.get("kind", ""), "read_at": _stamp(got["read_at"]), "label": got.get("label", ""),
+                     "read_ts": got["read_at"]}
         elif plan:
             item |= {"src": "plan", "end": plan[0], "exact": plan[1], "raw": str(c["until"]), "kind": "", "read_at": ""}
         else:
             continue
+        if c.get("group"):
+            item["group"] = c["group"]
         out.append(item)
+    out = _merge_groups(out, groups(flow))
     for key, got in seen.items():                      # 目录已经换期、但游戏里读到过的：结束后再留两天
         if key not in known and got.get("end", 0) > now - KEEP_ENDED_S:
-            out.append({"id": key, "name": got.get("name", key), "art": "", "src": "game", "end": got["end"], "exact": True,
+            out.append({"id": key, "name": got.get("name", key), "art": (flow.get("deadline_art") or {}).get(key, ""), "src": "game", "end": got["end"], "exact": True,
                         "raw": got.get("raw", ""), "kind": got.get("kind", ""), "read_at": _stamp(got["read_at"]),
                         "label": got.get("label", "")})
     return sorted(out, key=lambda x: x["end"])
+
+
+def _merge_groups(items: list[dict], grp: dict[str, dict]) -> list[dict]:
+    """One row per group: the member read off the game most recently (all members end together), named after the group."""
+    out, members = [], {}
+    for it in items:
+        g = it.pop("group", None)
+        if g in grp:
+            members.setdefault(g, []).append(it)
+        else:
+            out.append(it)
+    for g, its in members.items():
+        game = [x for x in its if x["src"] == "game"]
+        best = max(game, key=lambda x: x["read_ts"]) if game else min(its, key=lambda x: x["end"])
+        out.append({**best, "id": g, "name": grp[g].get("name", g), "art": grp[g].get("art", best["art"]),
+                    "members": [x["id"] for x in its]})
+    return out
