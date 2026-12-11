@@ -1276,13 +1276,22 @@ function itemsHTML(r, live) {
 // 以前在最上面另有一张卡 + 一排「今天 23:10 / 12-05 23:42」按钮，和下面的日期、登录时间重复了，只留原来的日期）
 const itemsFold = new Map();   // 运行目录 → 用户点开 / 收起过
 let itemsLatest = "";
+// 红点像未读消息：点开看过这一轮就消掉，记在这台设备上（用户 2026-12-12）；没看过的先收着，看过的那轮才默认展开
+let itemsSeen = new Set();
+try { itemsSeen = new Set(JSON.parse(localStorage.getItem("gp-items-seen") || "[]")); } catch {}
+function markItemsSeen(dir) {
+  if (itemsSeen.has(dir)) return;
+  itemsSeen.add(dir);
+  try { localStorage.setItem("gp-items-seen", JSON.stringify([...itemsSeen].slice(-200))); } catch {}
+}
 function slotItems(d, s) {
   return d.runs.filter(r => r.slot === s.id && r.shots?.length).map(r => {
-    const open = itemsFold.get(r.dir) ?? r.dir === itemsLatest, live = r.status === "running";
-    const all = r.shots.flatMap(x => x.items || []), n = all.filter(cntChanged).length;
+    const live = r.status === "running";
+    const all = r.shots.flatMap(x => x.items || []), n = all.filter(cntChanged).length, unread = n && !live && !itemsSeen.has(r.dir);
     const who = r.label.replace(/^\d{1,2}:\d{2} /, ""), tag = who === "定时" && r.at === s.time ? "" : `${who} ${r.at}`;
-    return `<details class="slot-items" data-items="${esc(r.dir)}" ${open ? "open" : ""}>
-      <summary><b>道具前后对比</b>${n && !live ? `<i class="cnt-badge" aria-label="${n} 样有变化">${n}</i>` : ""}<small>${tag ? esc(tag) + (live || !all.length ? " · " : "") : ""}${live ? "进行中" : all.length ? "" : `${r.shots.length} 处没读出数字`}</small></summary>
+    const open = itemsFold.get(r.dir) ?? (r.dir === itemsLatest && !unread);
+    return `<details class="slot-items" data-items="${esc(r.dir)}" data-def="${r.dir === itemsLatest && !unread ? 1 : 0}" ${live ? "data-live=1" : ""} ${open ? "open" : ""}>
+      <summary><b>道具及代币变化</b>${unread ? `<i class="cnt-badge" aria-label="${n} 样有变化">${n}</i>` : ""}<small>${tag ? esc(tag) + (live || !all.length ? " · " : "") : ""}${live ? "进行中" : all.length ? "" : `${r.shots.length} 处没读出数字`}</small></summary>
       ${shotsHTML(r.shots, live)}</details>`;
   }).join("");
 }
@@ -1800,7 +1809,10 @@ $("today").addEventListener("toggle", e => {
   const k = e.target.dataset?.key;
   if (k) e.target.open ? openDetails.add(k) : openDetails.delete(k);
   const it = e.target.dataset?.items;
-  if (it && e.target.open !== (itemsFold.get(it) ?? it === itemsLatest)) itemsFold.set(it, e.target.open);
+  if (it) {
+    if (e.target.open !== (e.target.dataset.def === "1")) itemsFold.set(it, e.target.open);
+    if (e.target.open && !e.target.dataset.live) { markItemsSeen(it); e.target.querySelector(".cnt-badge")?.remove(); }
+  }
 }, true);
 $("today").addEventListener("click", async e => {
   const day = e.target.closest("[data-day]")?.dataset.day;
@@ -2402,14 +2414,14 @@ async function keepDone(d, what) {
 $("keep-box").addEventListener("change", async e => {
   if (e.target.id !== "keep-days") return;
   const n = +e.target.value;
-  if (n && !confirm(`历史记录最多留 ${n} 天？\n超过 ${n} 天的运行记录（日志、截图、故障包、道具前后对比）现在就会删掉，以后也每天自动删，删了找不回来。两个游戏都算。`)) { renderKeep(); return; }
+  if (n && !confirm(`历史记录最多留 ${n} 天？\n超过 ${n} 天的运行记录（日志、截图、故障包、道具及代币变化）现在就会删掉，以后也每天自动删，删了找不回来。两个游戏都算。`)) { renderKeep(); return; }
   keepDone(await post("/api/history/keep", { days: n }), n ? `最多留 ${n} 天` : "一直留着");
 });
 $("keep-box").addEventListener("click", async e => {
   const how = e.target.closest("[data-keep-del]")?.dataset.keepDel, d = dayData, game = lastState?.game || "这个游戏";
   if (!how || !d) return;
   const what = how === "day" ? `${game} ${d.is_today ? "今天" : d.day.slice(5)}（${d.runs.length} 轮）` : `${game} 的全部`;
-  if (!confirm(`删除 ${what}运行记录？\n日志、截图、故障包、道具前后对比一起删，删了找不回来${how === "day" && d.is_today ? "；今天做过的段在查阅栏里会变回「没做」（游戏里做过的不受影响）" : ""}。`)) return;
+  if (!confirm(`删除 ${what}运行记录？\n日志、截图、故障包、道具及代币变化一起删，删了找不回来${how === "day" && d.is_today ? "；今天做过的段在查阅栏里会变回「没做」（游戏里做过的不受影响）" : ""}。`)) return;
   keepDone(await post("/api/history/delete", { day: how === "day" ? d.day : "" }), "已删除");
 });
 async function loadDay() {
@@ -2530,7 +2542,7 @@ const GUIDE = [
       const n = guideNotes();
       return `<p>展开分类勾选要做的项，勾选的会自动排进每天的各次定时。点行尾「›」看这一项的说明、改次数和关卡，也能只跑这一项。涉及花钻的选项默认都是 0。</p>${n.length ? `<p>当前游戏注意事项：</p><ul>${n.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}`;
     } },
-  { tab: "tasks", sel: "#plan .shots-card", when: () => lastSpec.some(o => o.card === "shots"), title: "道具前后对比",
+  { tab: "tasks", sel: "#plan .shots-card", when: () => lastSpec.some(o => o.card === "shots"), title: "道具及代币变化",
     text: "开启后，每轮前后会自动统计一次资源数量变化（单轮约多花 1–3 分钟），结果在「首页」对应那次运行的卡片里展开查看。只记录数值。" },
   { tab: "tasks", sel: "#go", title: "开始 / 停止",
     text: () => `<p>${isManual() ? "手动模式：点「开始」按顺序做完今天还没做的。" : "定时模式：点「开始」把下一次定时提前到现在跑。"}运行中这个按钮变成「停止」。当天已完成的会自动跳过，不会重复消耗体力或次数。</p><p>「快捷选项」里有接管（把游戏搬到${esc(DEV)}屏幕上自己玩）、交还、继续未完成。</p>` },
@@ -2544,7 +2556,7 @@ const GUIDE = [
   { tab: "home", sel: "#today .week", title: "近 7 天记录",
     text: "上方是当天完成度，下面 7 格对应最近 7 天，每小格代表一次运行：绿＝成功，红＝失败，空＝未完成。点日期即可切换查看。" },
   { tab: "home", sel: "#today article.slot", when: hasLogins, title: "每次运行",
-    text: "列出每项的状态和失败原因；点「几/几 步」展开步骤，点「道具前后对比」看资源变化。有没做完的点「补跑」，已做过的不会重跑。" },
+    text: "列出每项的状态和失败原因；点「几/几 步」展开步骤，点「道具及代币变化」看资源变化。有没做完的点「补跑」，已做过的不会重跑。" },
   { tab: "home", sel: "#ends", when: () => !!lastState?.deadlines?.length, title: "活动倒计时",
     text: "运行经过活动页时自动读取的官方结束时间，本地实时倒计时；还没进过的活动暂不显示。" },
   { tab: "home", sel: () => lastState?.fault ? "#fault" : "#status", title: "报错",
