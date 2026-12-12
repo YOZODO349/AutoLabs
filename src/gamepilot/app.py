@@ -32,6 +32,7 @@ from pydantic import BaseModel
 from . import daily
 from . import deadlines
 from . import envcheck
+from . import unlock as unlock_mod
 from . import power as power_mod
 from . import updater as updater_mod
 from .engine import ROOT, Engine
@@ -84,7 +85,7 @@ class _RunFiles(StaticFiles):
     """runs/ 下只给导出的故障包 zip（电脑上点链接下载）。截图、整轮记录都不给：用户全程不看游戏截图（用户 2026-12-10），
     读数字、补读、agent 修故障都直接读文件。"""
     async def get_response(self, path, scope):
-        if not re.fullmatch(r"\d{8}_\d{6}[\\/](?:AutoLab|YOAuto|EroAuto)-fault-\d{8}_\d{6}\.zip", path):
+        if not re.fullmatch(r"\d{8}_\d{6}[\\/](?:AutoLabs?|YOAuto|EroAuto)-fault-\d{8}_\d{6}\.zip", path):
             raise HTTPException(404)
         return await super().get_response(path, scope)
 
@@ -511,7 +512,8 @@ def env_status():
     if not engine.dev.direct:
         return {"supported": False, "checks": []}
     try:
-        return {"supported": True, "checks": envcheck.checks(_env_shell)}
+        return {"supported": True, "checks": envcheck.checks(_env_shell, unlock_mod.status(ROOT)),
+                "unlock": {**unlock_mod.status(ROOT), "test": _unlock_test}}
     except Exception as e:      # 查不了不该把面板弄坏
         return {"supported": True, "checks": [], "error": f"{type(e).__name__}: {e}"}
 
@@ -529,7 +531,43 @@ def env_fix(req: EnvFixRequest):
     except ValueError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     engine.log(f"环境检查：{req.id} → {msg}")
-    return {"ok": True, "message": msg, "checks": envcheck.checks(_env_shell)}
+    return {"ok": True, "message": msg, "checks": envcheck.checks(_env_shell, unlock_mod.status(ROOT))}
+
+
+# ---- 唤醒解锁（2026-12-12，学 MaaFwApp）：数字 PIN 存手机本地，接口只收不回 ----
+_unlock_test: dict | None = None        # 最近一次自测 {at, ok, message}：自测时手机会熄屏，页面那次请求可能断，回来再从 /api/env 取
+
+
+class UnlockPinRequest(BaseModel):
+    pin: str
+
+
+@app.post("/api/unlock/pin")
+def unlock_pin(req: UnlockPinRequest):
+    if not engine.dev.direct:
+        return JSONResponse({"ok": False, "error": "只有手机上能设"}, status_code=400)
+    try:
+        unlock_mod.save_pin(ROOT, req.pin.strip())
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    engine.log("唤醒解锁：PIN 已保存" if req.pin.strip() else "唤醒解锁：PIN 已清除")
+    return {"ok": True, "unlock": {**unlock_mod.status(ROOT), "test": _unlock_test},
+            "checks": envcheck.checks(_env_shell, unlock_mod.status(ROOT))}
+
+
+@app.post("/api/unlock/test")
+def unlock_test():
+    """自测：先熄屏上锁，再照到点时那样解一次（只试一遍）。有任务在跑时不做：熄屏会让点击进不了后台屏幕。"""
+    global _unlock_test
+    if not engine.dev.direct:
+        return JSONResponse({"ok": False, "error": "只有手机上能测"}, status_code=400)
+    if engine.running():
+        return JSONResponse({"ok": False, "error": unlock_mod.MESSAGES["busy"]}, status_code=409)
+    res = unlock_mod.self_test(_env_shell)
+    _unlock_test = {"at": time.time(), "ok": res.unlocked, "message": res.message}
+    engine.log(f"唤醒解锁自测：{res.message}", "info" if res.unlocked else "warn")
+    return {"ok": True, "unlock": {**unlock_mod.status(ROOT), "test": _unlock_test},
+            "checks": envcheck.checks(_env_shell, unlock_mod.status(ROOT))}
 
 
 class PauseRequest(BaseModel):
@@ -569,7 +607,7 @@ def fault_pack(folder: Path, out_dirs: list[Path]) -> tuple[Path, bool]:
     hits = [i for i, f in enumerate(frames) if f.stem.split("_", 1)[-1].startswith(tuple(keys))] if keys else []
     pick = {j for i in hits for j in range(max(0, i - 6), i + 2)} | set(range(max(0, len(frames) - 6), len(frames)))
     files = [*sorted(folder.glob("fault_*")), folder / "run.log", folder / "result.json", *(frames[i] for i in sorted(pick) if i < len(frames))]
-    name = f"AutoLab-fault-{folder.name}.zip"
+    name = f"AutoLabs-fault-{folder.name}.zip"
     for d, outside in [*((d, True) for d in out_dirs), (folder, False)]:
         try:
             d.mkdir(parents=True, exist_ok=True)
@@ -641,11 +679,11 @@ def fault_export(req: FaultExportRequest | None = None):
         if not engine.fault or not folder.is_dir():
             return JSONResponse({"ok": False, "error": "现在没有故障包"}, status_code=400)
     try:
-        path, outside = fault_pack(folder, [Path("/sdcard/Download/AutoLab")] if MOBILE else [])
+        path, outside = fault_pack(folder, [Path("/sdcard/Download/AutoLabs")] if MOBILE else [])
     except OSError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
     if outside:
-        return {"ok": True, "name": path.name, "saved": f"已存到手机「下载/AutoLab/{path.name}」"}
+        return {"ok": True, "name": path.name, "saved": f"已存到手机「下载/AutoLabs/{path.name}」"}
     return {"ok": True, "name": path.name, "url": f"/runs/{folder.name}/{path.name}"}
 
 
@@ -813,11 +851,11 @@ def watch_tablet() -> bool:
 def _ask_pc_mode() -> bool:
     import ctypes
     return ctypes.windll.user32.MessageBoxW(
-        0, "连不上平板上的 AutoLab。\n"
+        0, "连不上平板上的 AutoLabs。\n"
            "检查：平板和电脑在同一个 Wi-Fi；平板 Termux 里 gp status 显示在运行。\n\n"
            "要改用备选方式「电脑直接操控平板」吗？\n"
            "（会占用平板自己的屏幕；平板上的程序恢复后别两边同时跑）",
-        "AutoLab", 0x34 | 0x100) == 6          # warning icon, Yes/No, default No; 6 = Yes
+        "AutoLabs", 0x34 | 0x100) == 6          # warning icon, Yes/No, default No; 6 = Yes
 
 
 def main() -> None:

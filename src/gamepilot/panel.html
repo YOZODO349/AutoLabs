@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <script>try { document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("gp-scheme") ?? "light dark"; } catch {}</script>
 <meta name="theme-color" content="#ffffff">
-<title>AutoLab</title>
+<title>AutoLabs</title>
 <link rel="icon" type="image/png" href="/icon.png?v=1211b">
 <style>
 /* ======================================================================
@@ -783,20 +783,18 @@ button.srow::after { content: "›"; color: var(--faint); font-size: 18px; line-
 .empty small { font-size: 12.5px; text-wrap: pretty; }
 .empty button { margin-top: 8px; }
 .about-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; align-items: center; padding: 12px 14px; }
-.about-head svg, .about-head img { grid-row: span 2; }
-.about-head b { font-size: 15px; } .about-head small { font-size: 12px; color: var(--muted); }
-details.lic { padding: 0 14px 12px; font-size: 12.5px; color: var(--muted); }
-details.lic summary { cursor: pointer; padding: 11px 0; font-size: 14px; color: var(--text); list-style: none; display: flex; }
-details.lic summary::-webkit-details-marker { display: none; }
-details.lic summary::after { content: "›"; margin-left: auto; color: var(--faint); font-size: 18px; line-height: 1; transition: rotate .15s; }
-details.lic[open] summary::after { rotate: 90deg; }
-details.lic ul { margin: 4px 0 0; padding-left: 18px; line-height: 1.7; }
-.group > details.lic { border-top: 1px solid color-mix(in oklab, var(--line) 60%, transparent); }
+.about-head b { font-size: 15px; }
+.about-head + .srow { border-top: 1px solid color-mix(in oklab, var(--line) 60%, transparent); }
 /* ---------- 定时页：环境检查（学 MaaEnd「调度环境检查」）、暂停全部 ---------- */
 .env h3 { display: flex; align-items: center; gap: 8px; }
 .env.ok h3 { padding-bottom: 12px; }
 .env.ok h3::before { content: "✓"; color: var(--ok); font-weight: 700; }
 .env .srow .t b { font-size: 14px; font-weight: 600; }
+/* 唤醒解锁（学 MaaFwApp）：数字 PIN + 自测 */
+.unlock .pinrow { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; }
+.unlock .pinrow input { flex: 1 1 120px; min-width: 0; font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); }
+.unlock .res { padding: 0 14px 12px; font-size: 12.5px; color: var(--muted); }
+.unlock .res.bad { color: var(--bad); }
 .env .srow button { color: var(--accent); border-color: transparent; background: none; font-weight: 600; padding: 4px 8px; }
 .paused-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px 10px 14px; border-radius: 10px; font-size: 13px;
   background: color-mix(in oklab, var(--warn) 8%, var(--panel)); border: 1px solid color-mix(in oklab, var(--warn) 35%, var(--line)); box-shadow: inset 3px 0 0 var(--warn); }
@@ -867,7 +865,7 @@ details.desc p.tip { color: var(--warn); font-weight: 600; }
 <header>
   <div class="brand">
     <img class="logo" src="/icon.png?v=1211b" width="26" height="26" alt="">
-    <h1>AutoLab</h1>
+    <h1>AutoLabs</h1>
   </div>
   <button id="game-btn" class="game-btn" type="button" aria-haspopup="menu" aria-expanded="false" commandfor="game-menu" command="toggle-popover" title="切换游戏">
     <span id="game-ico"><i class="gdot"></i></span><span id="game-name">读取中…</span>
@@ -884,7 +882,7 @@ details.desc p.tip { color: var(--warn); font-weight: 600; }
     <span class="chip" id="c-game">游戏</span>
   </div>
   <button id="hdr-state" type="button" class="hdr-state" title="">读取中…</button>
-  <button id="guide-open" type="button" class="ghost icon" title="新手指引" aria-label="新手指引">
+  <button id="guide-open" type="button" class="ghost icon" title="帮助" aria-label="帮助">
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.6 9.5a2.5 2.5 0 0 1 4.9.7c0 1.8-2.5 2.2-2.5 3.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.15" fill="currentColor"/></svg>
   </button>
 </header>
@@ -1042,6 +1040,7 @@ details.desc p.tip { color: var(--warn); font-weight: 600; }
       <div class="view-head"><h2 class="vh">定时</h2>
         <button type="button" class="small" id="pause-all" title="所有游戏到点都不自动跑，重启后也保持；再点一次恢复">暂停全部</button></div>
       <div id="env"></div>
+      <div id="unlock"></div>
       <div id="sched"><p class="today-empty">读取中…</p></div>
     </div>
   </section>
@@ -1054,7 +1053,7 @@ details.desc p.tip { color: var(--warn); font-weight: 600; }
             <span class="seg" id="scheme-seg" role="group" aria-label="主题"><button type="button" data-scheme="">跟随系统</button><button type="button" data-scheme="light">浅色</button><button type="button" data-scheme="dark">深色</button></span></div>
         </section>
         <section class="group" aria-labelledby="sg-pv"><h3 id="sg-pv">实时画面</h3>
-          <label class="srow"><span class="t"><span>首页显示实时画面</span><small>运行时在首页小窗里看游戏画面；开着会多耗电、手机更热</small></span>
+          <label class="srow"><span class="t">首页显示实时画面</span>
             <input type="checkbox" class="switch" id="pv-on"></label>
           <div class="srow"><span class="t">清晰度</span>
             <span class="seg" id="pv-w" role="group" aria-label="清晰度"><button type="button" data-v="640">低</button><button type="button" data-v="854">中</button><button type="button" data-v="1280">高</button></span></div>
@@ -1062,35 +1061,25 @@ details.desc p.tip { color: var(--warn); font-weight: 600; }
             <span class="seg" id="pv-fps" role="group" aria-label="每秒几帧"><button type="button" data-v="1">1 帧/秒</button><button type="button" data-v="2">2 帧/秒</button><button type="button" data-v="5">5 帧/秒</button></span></div>
         </section>
         <section class="group" aria-labelledby="sg-run" id="sg-run-box"><h3 id="sg-run">运行</h3>
-          <button type="button" class="srow" id="opt-open"><span class="t"><span>运行选项</span><small>不归哪一项任务管的选项</small></span></button>
-          <button type="button" class="srow" id="pwr-open"><span class="t"><span>静音值守</span><small>电脑等定时时降频静音、到点唤醒</small></span></button>
+          <button type="button" class="srow" id="opt-open"><span class="t">运行选项</span></button>
+          <button type="button" class="srow" id="pwr-open"><span class="t">静音值守</span></button>
         </section>
         <section class="group" aria-labelledby="sg-keep"><h3 id="sg-keep">历史记录</h3>
           <div id="keep-box"></div>
         </section>
         <section class="group" aria-labelledby="sg-upd"><h3 id="sg-upd">更新</h3>
           <div class="srow"><span class="t">当前版本</span><span class="v" id="set-ver">—</span></div>
-          <button type="button" class="srow" id="upd-open"><span class="t"><span>检查更新</span><small id="upd-sub">有新版本时会提示，由你决定更不更新</small></span></button>
+          <button type="button" class="srow" id="upd-open"><span class="t"><span>检查更新</span><small id="upd-sub" hidden></small></span></button>
         </section>
         <section class="group" aria-labelledby="sg-help"><h3 id="sg-help">帮助</h3>
-          <button type="button" class="srow" id="guide-open2"><span class="t"><span>新手指引</span><small>重新看一遍各页面怎么用</small></span></button>
+          <button type="button" class="srow" id="guide-open2"><span class="t">帮助</span></button>
         </section>
         <section class="group" aria-labelledby="sg-about"><h3 id="sg-about">关于</h3>
           <div class="about-head">
             <img src="/icon.png?v=1211b" width="40" height="40" alt="">
-            <b>AutoLab</b><small>游戏日常自动化：只看屏幕、点屏幕，不改游戏数据</small>
+            <b>AutoLabs</b>
           </div>
-          <details class="lic"><summary>开源许可</summary>
-            <p>AutoLab 自己的代码按 GNU AGPL-3.0 发布。用到的第三方组件：</p>
-            <ul>
-              <li>scrcpy server（Apache-2.0，已修改：后台屏幕不抢焦点）</li>
-              <li>Shizuku API（Apache-2.0）</li>
-              <li>OpenCV（Apache-2.0）、NumPy（BSD-3-Clause）、PyAV（BSD-3-Clause）、FFmpeg（LGPL-2.1+）</li>
-              <li>RapidOCR 及 PaddleOCR 模型（Apache-2.0）、ONNX Runtime（MIT）</li>
-              <li>FastAPI / Starlette / Pydantic / Uvicorn / PyYAML（MIT、BSD-3-Clause）</li>
-              <li>CPython（PSF-2.0）及 Termux 基础库（各自的许可）</li>
-            </ul>
-          </details>
+          <div class="srow"><span class="t">开源许可</span><span class="v">GNU AGPL-3.0</span></div>
         </section>
       </div>
     </div>
@@ -1254,11 +1243,15 @@ function renderFlow(st) {
 const shotMiss = (r, ph, live, long) => r[ph + "_err"] ? (long ? `没截到：${r[ph + "_err"]}` : "没截到") : live && ph === "after" ? (long ? "这一轮做完后截" : "做完后截") : "没截";
 // 用户 2026-12-07：截图条里大片空白，看着怪 → 有 items 的那处只列每样道具：小图标 + 名字 +【×前】→【×后】+ 变了多少
 const cntNum = v => /^\d+(\/\d+)?$/.test(v || "") ? +v.split("/")[0] : null;
-function cntDelta(a, b) {
+// 排名是数字越小越好：升了写「↑3」、掉了写「↓3」，不写 + −（用户 2026-12-12）；没变写「/」
+const isRank = (x, r) => /排名|名次/.test(x.name || r?.name || "");
+function cntDelta(a, b, rank) {
   const x = cntNum(a), y = cntNum(b);
   if (x === null || y === null) return a && b && a !== b ? `<em class="cnt-d">变了</em>` : `<em class="cnt-d"></em>`;
-  const d = y - x;
-  return d ? `<em class="cnt-d ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${Math.abs(d).toLocaleString("en-US")}</em>` : `<em class="cnt-d">没变</em>`;
+  const d = y - x, n = Math.abs(d).toLocaleString("en-US");
+  if (!d) return `<em class="cnt-d">/</em>`;
+  if (rank) return `<em class="cnt-d ${d < 0 ? "up" : "down"}">${d < 0 ? "↑" : "↓"}${n}</em>`;
+  return `<em class="cnt-d ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${n}</em>`;
 }
 function cntVal(v, x, miss, ph) {
   return v ? `<span class="cnt-v ${ph}">【${x ? "×" : ""}${esc(v)}】</span>` : `<span class="cnt-v ${ph} cnt-miss">${esc(miss)}</span>`;
@@ -1269,7 +1262,7 @@ function itemsHTML(r, live) {
   return `<section class="cnt-place">
     <div class="cnt-head"><b>${esc(r.name)}</b></div>
     <ul class="cnt">${(r.items || []).map(x => `<li class="${x.before && x.before === x.after ? "same" : ""}"><span class="cnt-ic">${x.icon ? `<img src="${esc(x.icon)}" alt="" loading="lazy" decoding="async">` : ""}</span>
-      <span class="cnt-n">${esc(x.name)}</span>${cntVal(x.before, x.icon, miss("before"), "before")}<i class="cnt-ar" aria-hidden="true">→</i>${cntVal(x.after, x.icon, miss("after"), "after")}${cntDelta(x.before, x.after)}</li>`).join("")}</ul>
+      <span class="cnt-n">${esc(x.name)}</span>${cntVal(x.before, x.icon, miss("before"), "before")}<i class="cnt-ar" aria-hidden="true">→</i>${cntVal(x.after, x.icon, miss("after"), "after")}${cntDelta(x.before, x.after, isRank(x, r))}</li>`).join("")}</ul>
   </section>`;
 }
 // 每次登录卡片里的「道具前后对比」：这次登录的每一轮一条，可折叠；默认只展开这一天最近的那一轮（用户 2026-12-07：
@@ -1351,7 +1344,7 @@ function render(st) {
     : (running ? `${st.message} · ${took}` : took);
   $("st-msg").title = $("st-msg").textContent;
   document.title = (st.status === "idle" ? "" : `${TITLE[st.status]}${running ? ` ${finished}/${steps.length}` : ""} · `)
-    + `${st.game} · AutoLab`;
+    + `${st.game} · AutoLabs`;
 
   renderFault(st.fault);
   renderPending(st.pending, reachable);
@@ -2250,6 +2243,7 @@ async function loadEnv() {
 }
 function renderEnv() {
   const d = envData, box = $("env");
+  renderUnlock();
   if (!d?.supported) { box.innerHTML = ""; return; }
   const bad = (d.checks || []).filter(c => !c.ok);
   if (d.error) { box.innerHTML = `<section class="group env"><h3>调度环境检查</h3><div class="srow"><span class="t"><small>查不了：${esc(d.error)}</small></span></div></section>`; return; }
@@ -2257,9 +2251,55 @@ function renderEnv() {
     : `<section class="group env"><h3>调度环境检查</h3>${bad.map(c => `<div class="srow"><span class="t"><b>${esc(c.name)}</b><small>${esc(c.why)}</small></span>
         ${c.fix ? `<button type="button" data-env-fix="${esc(c.id)}">${esc(c.fix)}</button>` : ""}</div>`).join("")}</section>`;
 }
+// 唤醒解锁（2026-12-12，学 MaaFwApp）：到点时手机锁着就亮屏解锁。PIN 只往手机里存，接口不回传；正在填的时候不重画
+let unlockKey = "";
+function renderUnlock() {
+  const d = envData, box = $("unlock"), u = d?.unlock;
+  if (!d?.supported || !u) { box.innerHTML = ""; unlockKey = ""; return; }
+  const key = JSON.stringify(u);
+  if (key === unlockKey || box.querySelector("input")?.value) return;
+  unlockKey = key;
+  const t = u.test, state = u.blocked ? "PIN 已停用" : u.has_pin ? "已保存 PIN" : "没有填 PIN";
+  box.innerHTML = `<section class="group env unlock"><h3>唤醒解锁</h3>
+    <div class="srow full"><span class="t"><b>${state}</b><small>定时到点时手机锁着，程序会亮屏、划开锁屏；设了锁屏密码就按这里的数字 PIN 解开。只支持纯数字 PIN，图案、指纹、人脸不支持。解不开就停，不会反复试。</small></span></div>
+    <div class="pinrow"><input type="password" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="${u.has_pin ? "重新填写 PIN" : "锁屏的数字 PIN"}" aria-label="锁屏的数字 PIN">
+      <button type="button" data-unlock="save">保存</button>${u.has_pin ? `<button type="button" data-unlock="clear">清除</button>` : ""}
+      <button type="button" data-unlock="test" title="先锁屏熄屏，再自动解一次">自测</button></div>
+    ${t ? `<div class="res${t.ok ? "" : " bad"}">自测：${esc(t.message)}</div>` : ""}</section>`;
+}
+function unlockDone(d) {
+  if (!d) return;
+  $("unlock").innerHTML = ""; unlockKey = "";
+  envData = { ...envData, checks: d.checks, unlock: d.unlock }; renderEnv();
+}
+$("unlock").addEventListener("click", async e => {
+  const b = e.target.closest("[data-unlock]"), act = b?.dataset.unlock;
+  if (!act) return;
+  const pin = $("unlock").querySelector("input").value.trim();
+  if (act === "save") {
+    if (!/^\d{4,16}$/.test(pin)) { toast("只支持 4–16 位纯数字 PIN"); return; }
+    const d = await post("/api/unlock/pin", { pin });
+    if (d) { toast("PIN 已保存，建议点一次「自测」"); unlockDone(d); }
+  } else if (act === "clear") {
+    if (!confirm("清除保存的 PIN？\n之后手机设着锁屏密码时，到点不会自动运行。")) return;
+    const d = await post("/api/unlock/pin", { pin: "" });
+    if (d) { toast("PIN 已清除"); unlockDone(d); }
+  } else if (act === "test") {
+    if (pin) { toast("先点「保存」，再自测"); return; }
+    if (!confirm("自测会先把手机锁屏、熄屏，再自动亮屏解锁，大约 10–20 秒，期间不要碰手机。开始？")) return;
+    b.disabled = true; b.textContent = "自测中…";
+    try {
+      const r = await fetchT("/api/unlock/test", 60000, { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { toast("自测：" + d.unlock.test.message); unlockDone(d); }
+      else { toast(d.error || `请求失败（${r.status}）`); b.disabled = false; b.textContent = "自测"; }
+    } catch { $("unlock").innerHTML = ""; unlockKey = ""; setTimeout(loadEnv, 3000); }   // 熄屏时这次请求断了：结果回来从 /api/env 取
+  }
+});
 $("env").addEventListener("click", async e => {
   const id = e.target.closest("[data-env-fix]")?.dataset.envFix;
   if (!id) return;
+  if (id === "lock") { $("unlock").querySelector("input")?.focus(); return; }
   e.target.disabled = true;
   const d = await post("/api/env/fix", { id });
   if (d) { toast(d.message); envData = { ...envData, checks: d.checks }; renderEnv(); }
@@ -2565,7 +2605,7 @@ const GUIDE = [
     text: "想在首页小窗里看游戏正在跑的画面，就在这里打开（默认关，开着更耗电）。清晰度和刷新快慢也在这里调。" },
   { tab: "set", sel: "#upd-open", title: "检查更新",
     text: "有新版本时面板会自动提示，由你决定是否更新；在这里也可以手动检查。" },
-  { sel: "#guide-open", title: "随时回看", text: "以后想重看指引，点这里，或「设置 › 新手指引」。" },
+  { sel: "#guide-open", title: "随时回看", text: "以后想重看指引，点这里，或「设置 › 帮助」。" },
 ];
 let gList = [], gAt = 0, gBack = null, gTimer = 0, gChecked = false;
 const gVal = v => typeof v === "function" ? v() : v;
@@ -2735,7 +2775,8 @@ function renderUpdateUI() {
   $("upd-open").classList.toggle("has-new", showBanner);
   $("upd-open").title = hasNew ? `有新版本 v${d.latest.version_name}` : "检查更新";
   $("nav-badge").hidden = !showBanner;
-  $("upd-sub").textContent = hasNew ? `有新版本 v${d.latest.version_name}` : "有新版本时会提示，由你决定更不更新";
+  $("upd-sub").textContent = hasNew ? `有新版本 v${d.latest.version_name}` : "";
+  $("upd-sub").hidden = !hasNew;
   const bar = $("upd-bar");
   if (showBanner) {
     const meta = [d.latest.released_at, fmtBytes(d.latest.size)].filter(Boolean).join(" · ");

@@ -143,7 +143,7 @@ def main() -> int:
             log(f"[{tag}] 没做完的已记下：" + "、".join(s["name"] for s in st["pending"]["segments"])
                 + "；忙完在面板点「续接」，或等下一次定时顺带补上（过了换日就作废）")
         if st.get("fault"):
-            log(f"[{tag}] 故障包在 {st['fault'].get('folder', '')}（叫 agent 读 fault_*.json 和 run.log）")
+            log(f"[{tag}] 故障包已保存到 {st['fault'].get('folder', '')}（排查请查看 fault_*.json 与 run.log）")
         return 0 if st["status"] == "done" else 1
     finally:
         if not _panel_busy():

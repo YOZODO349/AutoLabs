@@ -228,7 +228,7 @@ def parse_github_release(data: dict, abi: str = "arm64-v8a") -> dict:
 def fetch_json(url: str, timeout_s: float, headers: dict[str, str] | None = None) -> dict:
     if not allowed_url(url):
         raise ValueError("只允许 HTTPS 更新地址")
-    hdrs = {"User-Agent": "AutoLab-Updater", "Accept": "application/json"}
+    hdrs = {"User-Agent": "AutoLabs-Updater", "Accept": "application/json"}
     if headers:
         hdrs.update(headers)
     req = urllib.request.Request(url, headers=hdrs)

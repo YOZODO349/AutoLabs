@@ -62,7 +62,7 @@ public final class ApkProvider extends ContentProvider {
             MatrixCursor cur = new MatrixCursor(cols, 1);
             Object[] row = new Object[cols.length];
             for (int i = 0; i < cols.length; i++) {
-                if (OpenableColumns.DISPLAY_NAME.equals(cols[i])) row[i] = "AutoLab-update.apk";
+                if (OpenableColumns.DISPLAY_NAME.equals(cols[i])) row[i] = "AutoLabs-update.apk";
                 else if (OpenableColumns.SIZE.equals(cols[i])) row[i] = f.length();
             }
             cur.addRow(row);

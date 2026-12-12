@@ -25,7 +25,7 @@ from . import daily
 from . import deadlines
 from . import power as power_mod
 from . import vision
-from .device.adb import Device, DeviceError
+from .device.adb import Device, DeviceError, DeviceLocked
 from .device.stream import ScreenStream
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -895,6 +895,7 @@ class Engine:
                     st["detail"] = ""
         self._restarts = 0
         self.tablet_asleep = False
+        self.dev.locked_out = ""
         self.log(f"开始运行：{self.game_title}")
         if left_out:
             names = {s["id"]: s["name"] for s in self.segments}
@@ -921,6 +922,10 @@ class Engine:
                             seg["status"], seg["detail"] = "failed", why
                 self.log(why, "error")
                 raise GameNotInstalled(why)
+            if self.dev.unlock_for_input and self.dev.display is not None:
+                # 开跑前先亮屏解锁（2026-12-12，学 MaaFwApp）：解不开就不往下跑，免得对着进不去的后台屏幕白等几十分钟
+                self.dev._unlock_checked = 0.0
+                self.dev.keep_unlocked()
             shots, shot_started = self._shot_items(segment_ids), False
             order = [s["id"] for s in self.segments if s["id"] in segment_ids]
             for seg in self.segments:
@@ -958,6 +963,19 @@ class Engine:
             self.log("已按要求停止", "warn")
         except GameNotInstalled:
             final = "incomplete"
+        except DeviceLocked as e:
+            # 手机锁着解不开：不重启游戏、不存故障包；没做的照样记续接，并发一条通知（失败即停，这一轮不再试）
+            final = "incomplete"
+            why = f"手机锁着，这一轮没做：{e}"
+            with self.lock:
+                for seg in self.segments:
+                    if seg["status"] in ("pending", "running"):
+                        seg["status"], seg["detail"] = "failed", why
+            self.log(why, "error")
+            try:
+                self.dev.notify("unlock", "AutoLabs：手机锁着，没能自动运行", f"{datetime.now():%H:%M} {e}")
+            except Exception as x:                    # 通知发不出去不影响收尾
+                self.log(f"解锁失败的通知没发出去：{x}", "warn")
         except (DeviceError, RuntimeError, OSError) as e:
             final = "incomplete"
             self.log(f"设备出错：{e}", "error")

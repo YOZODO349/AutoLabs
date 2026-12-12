@@ -17,12 +17,18 @@ import cv2
 import numpy as np
 import yaml
 
+from .. import unlock as unlock_mod
+
 CONNECT_SERVICE = "_adb-tls-connect._tcp"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # no console flashes when run windowless
 
 
 class DeviceError(RuntimeError):
     pass
+
+
+class DeviceLocked(DeviceError):
+    """手机停在锁屏上，程序解不开（设了密码没填 PIN、PIN 不对……）：点击进不了后台屏幕，这一轮不用再跑。"""
 
 
 # 手机直连：程序自己就以 shell 身份跑在手机上（手机 App 经 Shizuku 拉起），不需要 adb。
@@ -108,6 +114,7 @@ class Device:
     unlock_for_input: bool = False
     woke_for_input: bool = False       # 这一轮是程序把屏幕点亮的：跑完要关回去
     _unlock_checked: float = 0.0
+    locked_out: str = ""               # 这一轮解锁失败的原因：不再试，直接抛 DeviceLocked
 
     @classmethod
     def from_config(cls, path: str | Path = "config/device.yaml") -> "Device":
@@ -273,18 +280,20 @@ class Device:
         return f"-d {self.display} "
 
     def keep_unlocked(self, every_s: float = 5) -> None:
-        """Screen on and no lock screen, or taps never reach the virtual display (Xiaomi). Checked at most every few seconds."""
+        """Screen on and no lock screen, or taps never reach the virtual display (Xiaomi). Checked at most every few seconds.
+
+        解不开就抛 DeviceLocked，并且这一轮不再试（失败即停：PIN 连着输错系统会锁定手机）；引擎每轮开头清掉。"""
+        if self.locked_out:
+            raise DeviceLocked(self.locked_out)
         if time.monotonic() - self._unlock_checked < every_s:
             return
         self._unlock_checked = time.monotonic()
-        out = self.shell("dumpsys power | grep -m1 mWakefulness=; dumpsys window | grep -m1 isKeyguardShowing=",
-                         check=False)
-        if "mWakefulness=Awake" in out and "isKeyguardShowing=true" not in out:
-            return
-        if "mWakefulness=Awake" not in out:
+        res = unlock_mod.unlock(lambda cmd: self.shell(cmd, check=False))
+        if res.woke:
             self.woke_for_input = True
-        self.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", check=False)
-        time.sleep(1)
+        if not res.unlocked:
+            self.locked_out = res.message
+            raise DeviceLocked(res.message)
 
     def _px(self, x: int, y: int) -> str:
         """Base coordinates (width x height) to the pixels of the screen the game is really on."""

@@ -87,7 +87,7 @@ public class MainActivity extends Activity {
         int pad = dp(28);
         setup.setPadding(pad, pad, pad, pad);
         TextView title = new TextView(this);
-        title.setText("AutoLab");
+        title.setText("AutoLabs");
         title.setTextSize(24);
         title.setTextColor(Color.rgb(0x22, 0x22, 0x28));
         title.setGravity(Gravity.CENTER);
@@ -225,7 +225,7 @@ public class MainActivity extends Activity {
                 toggle.setEnabled(!busy);
                 reinstall.setEnabled(!busy);
                 if (!busy) {
-                    state.setText(!installed ? "第 1 步：安装 Shizuku\n\nAutoLab 靠 Shizuku（免费、开源）在后台开游戏、点屏幕，不用 root，也不用电脑。\n用下面任一个按钮下载安装，装好后回到这里。"
+                    state.setText(!installed ? "第 1 步：安装 Shizuku\n\nAutoLabs 靠 Shizuku（免费、开源）在后台开游戏、点屏幕，不用 root，也不用电脑。\n用下面任一个按钮下载安装，装好后回到这里。"
                             : !running ? "第 2 步：启动 Shizuku\n\n打开 Shizuku，选「通过无线调试启动」，第一次要先配对（按官方教程做一遍，约 3 分钟）。\n手机重启后要再启动一次。"
                             : !ready ? "第 3 步：授权\n\n点下面「授权 Shizuku」，弹窗里选「始终允许」。"
                             : EngineService.status);

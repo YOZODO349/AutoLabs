@@ -1,4 +1,4 @@
-"""路线 A 版本检测离线测试：静态 version.json 主源、GitHub Releases 备源、版本比较、缓存节流、忽略版本、面板元素与安全限制。"""
+"""版本检测离线测试：静态 version.json 主源、GitHub Releases 备源、版本比较、缓存节流、忽略版本、面板元素与安全限制。"""
 from __future__ import annotations
 
 import hashlib

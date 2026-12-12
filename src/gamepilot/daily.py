@@ -486,8 +486,13 @@ def public_shots(shots: list[dict] | None) -> list[dict]:
     out = []
     for s in shots or []:
         s = {k: v for k, v in s.items() if k not in SHOT_PICS}
+        if s.get("id") == "arena" and s.get("name"):
+            s["name"] = s["name"].replace(" + 剩余次数", "")
         if s.get("items"):
-            s["items"] = [{k: v for k, v in it.items() if not (k == "icon" and str(v).startswith("/runs/"))} for it in s["items"]]
+            s["items"] = [{**it, "name": ""} if it.get("name") == "我的排名" else it for it in s["items"]]
+        if s.get("items"):
+            s["items"] = [{k: v for k, v in it.items() if not (k == "icon" and str(v).startswith("/runs/"))} for it in s["items"]
+                          if not (s.get("id") in ("arena", "glory") and str(it.get("id", "")).startswith("left"))]   # 竞技场每日挑战次数不再统计（用户 2026-12-12），旧轮里记过的也不给
         out.append(s)
     return out
 

@@ -1,9 +1,9 @@
 """Generate a static `version.json` manifest from a built Release APK.
 
 Usage:
-    uv run python tools/make_version_json.py path/to/AutoLab-0.1.1-arm64.apk \
+    uv run python tools/make_version_json.py path/to/AutoLabs-0.1.1-arm64.apk \
         --code 2 --version 0.1.1 \
-        --url https://example.com/releases/AutoLab-0.1.1-arm64.apk \
+        --url https://example.com/releases/AutoLabs-0.1.1-arm64.apk \
         --page https://github.com/owner/repo/releases/tag/v0.1.1 \
         --notes "更新内容..." \
         -o version.json
@@ -40,7 +40,7 @@ def build_manifest(apk: Path, code: int, version: str, url: str, page: str = "",
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Generate static version.json for AutoLab APK updates.")
+    ap = argparse.ArgumentParser(description="Generate static version.json for AutoLabs APK updates.")
     ap.add_argument("apk", type=Path, help="Path to the signed release APK")
     ap.add_argument("--code", type=int, required=True, help="Android versionCode (strictly increasing integer)")
     ap.add_argument("--version", required=True, help="Display versionName (e.g. 0.1.1)")

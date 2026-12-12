@@ -1,44 +1,44 @@
-# 示例游戏包：只打开系统「设置」、读一眼屏幕上的字再关掉。什么都不花，用来看一个游戏包长什么样、试跑引擎。
-# 写自己的游戏包：照着这个目录复制一份，改 package / segments / tasks.py，见 docs/PACKS.md。
+# 示例游戏包：打开 Android 系统设置，OCR 读取屏幕上半部分文字后退出。
+# 新增游戏包时可以直接复制本目录修改，字段说明见 docs/PACKS.md。
 game: 示例（系统设置）
 title: Example
 package: com.android.settings
-day_reset_hour: 5          # 这个「游戏」每天几点（GMT+8）换日；每日记忆、续接都按它算
+day_reset_hour: 5          # 游戏换日时间（GMT+8），用于每日去重与续接
 
 cart:
   serial: GP-EXAMPLE
   en: EXAMPLE
   color: "#6b7fd7"
 
-# 面板「配置」栏：大类 → 小项。do 写这一项对应哪些「段」或「段.步」；关掉的小项那几步会被跳过（tasks.py 里用 e.wants("步") 守着）。
+# 面板任务页分组：do 指定对应的段或 "段.步"，取消勾选时 tasks.py 中通过 e.wants() 跳过
 categories:
   - id: demo
     name: 演示
     items:
-      - {id: look, name: 读一眼屏幕上的字, do: [look.read], opts: [greeting]}
+      - {id: look, name: 读取屏幕文字, do: [look.read], opts: [greeting]}
 
 options:
   - id: greeting
-    name: 日志里打的招呼
+    name: 日志前缀
     type: text
     default: 你好
-    hint: 只是演示选项怎么传到 tasks.py（e.option("greeting")）
+    hint: 演示如何在 tasks.py 里通过 e.option("greeting") 读取面板参数
 
-# 手动模式「一键做完今天」按这个顺序跑
+# 手动模式按此顺序执行
 oneshot: [boot, look]
 
-# 定时登录（北京时间）。示例包不设定时：新装上不会自己跑，要在面板里手动点开始。
+# 定时计划（北京时间），留空则不会自动定时触发
 schedule: []
 
 segments:
   - id: boot
     name: 打开应用
     steps:
-      launch: 打开系统设置
-      ready: 确认画面出来了
+      launch: 启动系统设置
+      ready: 等待界面渲染完成
   - id: look
-    name: 读屏幕
-    note: 演示文字识别：把屏幕上半部分的字读出来写进日志
+    name: 读取屏幕
+    note: 演示区域 OCR：识别屏幕上半部分文字并输出到日志
     steps:
-      read: 读屏幕上半部分的字
-      close: 关掉系统设置
+      read: 识别上半屏文字
+      close: 关闭系统设置

@@ -176,7 +176,7 @@ final class AppUpdater {
                 conn.setInstanceFollowRedirects(false);
                 conn.setConnectTimeout(10_000);
                 conn.setReadTimeout(20_000);
-                conn.setRequestProperty("User-Agent", "AutoLab/" + currentVersionName(activity));
+                conn.setRequestProperty("User-Agent", "AutoLabs/" + currentVersionName(activity));
                 code = conn.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     String loc = conn.getHeaderField("Location");

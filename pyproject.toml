@@ -1,7 +1,7 @@
 [project]
 name = "gamepilot"
 version = "0.1.0"
-description = "Screen-only daily-task automation for Android games: looks at the screen, taps the screen"
+description = "Android daily-task automation engine using virtual display capture, OpenCV and OCR"
 requires-python = ">=3.10"
 dependencies = [
     "av>=17.1.0",
@@ -25,7 +25,7 @@ exclude-newer = "2026-11-15T00:00:00Z"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["device: needs the real tablet connected over wireless adb"]
+markers = ["device: requires a real Android device connected over adb"]
 
 [dependency-groups]
 dev = [

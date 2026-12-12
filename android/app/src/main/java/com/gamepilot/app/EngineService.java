@@ -105,7 +105,7 @@ public class EngineService extends Service {
         if (!Shell.ready()) return "Shizuku 还没授权给本 App（打开 App 点授权）";
         if (!wanted(c)) return "引擎已停止（在 App 里点「启动引擎」）";
         String abi = android.os.Build.SUPPORTED_ABIS.length > 0 ? android.os.Build.SUPPORTED_ABIS[0] : "";
-        if (!"arm64-v8a".equals(abi)) return "这台设备不受支持：AutoLab 的引擎只能在 64 位 ARM 手机上运行（这台是 " + abi + "，常见于电脑上的安卓模拟器）";
+        if (!"arm64-v8a".equals(abi)) return "这台设备不受支持：AutoLabs 的引擎只能在 64 位 ARM 手机上运行（这台是 " + abi + "，常见于电脑上的安卓模拟器）";
         if (!Engine.installed(c)) {
             status = "正在安装引擎（约 1 分钟）";
             Shell.Result r = Engine.install(c);
@@ -127,7 +127,7 @@ public class EngineService extends Service {
                 PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_note)
-                .setContentTitle("AutoLab")
+                .setContentTitle("AutoLabs")
                 .setContentText(text)
                 .setContentIntent(open)
                 .setOngoing(true)
