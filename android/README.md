@@ -29,15 +29,15 @@ cd android && ./gradlew :app:assembleRelease
 1. 首次生成 keystore 并做好异地备份：
 
    ```bash
-   keytool -genkeypair -v -keystore autolab-release.jks -alias autolab -keyalg RSA -keysize 4096 -validity 10000
+   keytool -genkeypair -v -keystore autolabs-release.jks -alias autolabs -keyalg RSA -keysize 4096 -validity 10000
    ```
 
 2. 新建 `android/keystore.properties`（已在 `.gitignore` 中忽略）：
 
    ```properties
-   storeFile=../../path/to/autolab-release.jks
+   storeFile=../../path/to/autolabs-release.jks
    storePassword=...
-   keyAlias=autolab
+   keyAlias=autolabs
    keyPassword=...
    ```
 
@@ -47,7 +47,7 @@ cd android && ./gradlew :app:assembleRelease
 
    ```bash
    sha256sum app-release.apk
-   keytool -list -v -keystore autolab-release.jks -alias autolab | grep SHA256
+   keytool -list -v -keystore autolabs-release.jks -alias autolabs | grep SHA256
    ```
 
 ## 应用内更新配置
@@ -69,8 +69,8 @@ cd android && ./gradlew :app:assembleRelease
 ## 调试安装
 
 ```bash
-adb push app-release.apk /data/local/tmp/autolab.apk
-adb shell pm install -r -i com.android.shell /data/local/tmp/autolab.apk
+adb push app-release.apk /data/local/tmp/autolabs.apk
+adb shell pm install -r -i com.android.shell /data/local/tmp/autolabs.apk
 ```
 
 安装命令执行时需要保持手机解锁，并在弹窗上手动点确认。通过无线调试连接多台设备时，若 `adb devices -l` 显示的序列号包含空格，`-s "<serial>"` 记得加引号。
