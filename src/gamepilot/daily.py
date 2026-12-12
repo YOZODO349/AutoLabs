@@ -277,11 +277,146 @@ def runs_usage(runs_dir: Path) -> dict:
     return {"runs": len(names), "bytes": size, "oldest": f"{oldest[:4]}-{oldest[4:6]}-{oldest[6:8]}" if oldest else ""}
 
 
+# ---- 玩家自己排的定时（用户 2026-12-12）：每天几次、各在几点、每次做哪几段，存 config/plan_<pack>.json；
+#      没有这个文件＝用 flow.yaml 的 schedule（预设）。有了它，times_<pack>.json 就不再看（时间已经写在里面）。
+MAX_SLOTS = 6
+_SLOT_ID = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
+
+
+def plan_file(pack: str, root: Path) -> Path:
+    return root / "config" / f"plan_{pack}.json"
+
+
+def load_plan(pack: str, root: Path) -> list[dict] | None:
+    try:
+        slots = json.loads(plan_file(pack, root).read_text(encoding="utf-8")).get("slots")
+    except (OSError, ValueError, AttributeError):
+        return None
+    out = []
+    for s in slots if isinstance(slots, list) else []:
+        if not isinstance(s, dict) or not isinstance(s.get("segments"), list):
+            continue
+        t = norm_time(s.get("time", ""))
+        if t and _SLOT_ID.match(str(s.get("id", ""))):
+            out.append({"id": s["id"], "time": t, "default": t, "name": "",
+                        "segments": [x for x in s["segments"] if isinstance(x, str)]})
+    return out or None
+
+
+def timed_schedule(pack: str, root: Path, flow_schedule: list[dict]) -> list[dict]:
+    """The timed logins whatever the mode: the player's own plan, else flow.yaml's with the panel's times."""
+    return load_plan(pack, root) or apply_times(list(flow_schedule or []), load_times(pack, root))
+
+
+def seg_order(flow: dict) -> list[str]:
+    """The order segments run in within one login (flow.yaml oneshot:, then anything it leaves out)."""
+    one = list(flow.get("oneshot") or [])
+    return one + [s["id"] for s in flow.get("segments") or [] if s["id"] not in one]
+
+
+def _log_moves(pack: str, root: Path, old: list[dict], new: list[dict], now: float | None) -> None:
+    was = {s["id"]: s["time"] for s in old}
+    moves = [{"slot": s["id"], "from": was[s["id"]], "to": s["time"], "at": _time.time() if now is None else now}
+             for s in new if s["id"] in was and was[s["id"]] != s["time"]]
+    if moves:
+        f = times_log_file(pack, root)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(load_times_log(pack, root) + moves, ensure_ascii=False, indent=2),
+                     encoding="utf-8", newline="\n")
+
+
+def save_plan(pack: str, root: Path, flow: dict, slots: list, now: float | None = None) -> list[dict]:
+    """Store the player's plan: [{id?, time, segments}] -> validated, in the order of the game day."""
+    if not isinstance(slots, list) or not 1 <= len(slots) <= MAX_SLOTS:
+        raise ValueError(f"每天可以跑 1 到 {MAX_SLOTS} 次")
+    flow_sched = list(flow.get("schedule") or [])
+    order, reset = seg_order(flow), int(flow.get("day_reset_hour", 0))
+    asked = {str(s.get("id")) for s in slots if isinstance(s, dict)}
+    used: set[str] = set()
+    times: set[str] = set()
+    out = []
+    for s in slots:
+        t = norm_time(s.get("time", "")) if isinstance(s, dict) else None
+        if t is None:
+            raise ValueError("时间要写成 时:分，比如 05:05")
+        if t in times:
+            raise ValueError(f"{t} 已经有一次了，两次不能排在同一个时间")
+        times.add(t)
+        want = set(x for x in s.get("segments") or [] if isinstance(x, str))
+        sid = str(s.get("id") or "")
+        if not _SLOT_ID.match(sid) or sid in used:
+            same = next((f["id"] for f in flow_sched if norm_time(f["time"]) == t and f["id"] not in used | asked), None)
+            taken = used | asked | {f["id"] for f in flow_sched}
+            sid = same or next(f"s{n}" for n in range(1, 99) if f"s{n}" not in taken)
+        used.add(sid)
+        out.append({"id": sid, "time": t,
+                    "segments": [x for x in order if x == "boot" or (x in want and x != "boot")]})
+    out.sort(key=lambda s: slot_pos(s["time"], reset))
+    _log_moves(pack, root, timed_schedule(pack, root, flow_sched), out, now)
+    f = plan_file(pack, root)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"slots": out}, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
+    times_file(pack, root).unlink(missing_ok=True)
+    return timed_schedule(pack, root, flow_sched)
+
+
+def presets(flow: dict) -> dict[int, list[dict]]:
+    """{次数: 预设安排}：flow.yaml 的 presets:，加上 schedule: 本身（它那个次数的预设）。"""
+    out = {int(n): [{"time": s["time"], "segments": list(s["segments"])} for s in v]
+           for n, v in (flow.get("presets") or {}).items()}
+    sched = flow.get("schedule") or []
+    if sched:
+        out[len(sched)] = [{"id": s["id"], "time": s["time"], "segments": list(s["segments"])} for s in sched]
+    return out
+
+
+def use_preset(pack: str, root: Path, flow: dict, count: int, now: float | None = None) -> list[dict]:
+    """Replace the plan with the preset for `count` logins a day."""
+    preset = presets(flow).get(count)
+    if not preset:
+        raise ValueError(f"没有每天 {count} 次的预设")
+    flow_sched = list(flow.get("schedule") or [])
+    if count == len(flow_sched):            # flow.yaml 自己那一套：不存文件
+        old = timed_schedule(pack, root, flow_sched)
+        plan_file(pack, root).unlink(missing_ok=True)
+        times_file(pack, root).unlink(missing_ok=True)
+        _log_moves(pack, root, old, timed_schedule(pack, root, flow_sched), now)
+        return timed_schedule(pack, root, flow_sched)
+    return save_plan(pack, root, flow, preset, now)
+
+
+# ---- 配置码（用户 2026-12-12）：把一个游戏的定时安排 + 勾选 + 选项压成一串字，别的玩家粘进来就一模一样 ----
+SHARE_PREFIX = "AL1-"
+
+
+def share_pack(data: dict) -> str:
+    import base64
+    import zlib
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return SHARE_PREFIX + base64.urlsafe_b64encode(zlib.compress(raw, 9)).decode("ascii").rstrip("=")
+
+
+def share_unpack(code: str) -> dict:
+    import base64
+    import zlib
+    code = "".join(str(code).split())
+    if not code.startswith(SHARE_PREFIX):
+        raise ValueError("这不是配置码（应以 AL1- 开头）")
+    try:
+        body = code[len(SHARE_PREFIX):]
+        data = json.loads(zlib.decompress(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))).decode("utf-8"))
+    except Exception:
+        raise ValueError("配置码不完整或被改过，重新复制一次") from None
+    if not isinstance(data, dict) or not isinstance(data.get("pack"), str):
+        raise ValueError("配置码里没有内容")
+    return data
+
+
 def load_schedule(pack: str, root: Path, flow_schedule: list[dict]) -> list[dict]:
     """到点自动登录的那几次（定时器、计划任务、静音值守都读这个）；手动模式下没有。"""
     if load_mode(pack, root) == "manual":
         return []
-    return apply_times(list(flow_schedule or []), load_times(pack, root))
+    return timed_schedule(pack, root, flow_schedule)
 
 
 def manual_slot(flow: dict) -> dict:

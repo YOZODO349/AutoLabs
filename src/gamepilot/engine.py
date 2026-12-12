@@ -47,6 +47,11 @@ class NetworkStuck(Exception):
     """The loading spinner stayed on screen past the limit."""
 
 
+class SpendBlocked(Exception):
+    """防误触充值 / 花钻（用户 2026-12-13）：这一下会落在充值、购买、花钻石的按钮上。没点，这一轮停下。
+    故意不是 StepFailed：tasks.py 里接 StepFailed 的地方不能把它吞掉接着点。"""
+
+
 class HomeLost(StepFailed):
     """go_home 试了一圈还是回不到主页（游戏卡在不认识的画面）：引擎强制重启游戏，回到主页后重做这一段。"""
 
@@ -103,12 +108,15 @@ class Engine:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._takeover = False                 # 接管：这一轮收尾时把游戏搬到手机屏幕上，而不是关掉
+        self.probing = False                   # 正在做连接诊断（probe.py）：这时候不开跑，免得两边抢同一块后台屏幕
         self.handed_over = False               # 接管过、游戏还在手机屏幕上：面板显示「交还」
         self._ocr = None
         self._shot_no = 0
         self._restarts = 0                     # 这一轮因为回不到主页强制重启过几次游戏（保底，见 _run_segment）
         self.popups_cleared = 0                # 关过几次全局弹窗（只增不减）
         self._in_popup = False                 # 正在关全局弹窗（tasks.clear_popup 里自己也要点，别再套一层）
+        self.spend_blocked = ""                # 这一轮被防误触拦下过：写原因，之后这一轮一下都不再点
+        self._spend_ok = ""                    # 正在做玩家自己在面板里选了要花钻的那一步（allow_spend）
         self.shots: list[dict] = []            # 这一轮完成前 / 完成后的截图（选项 status_shots，见 _status_shots）
         self._shot_run: dict[str, dict] = {}   # 这一轮要截的每处：{item, seen（改得动它的段开跑了几个）, clean（最后一次改动之后截过）}
         self.tablet_asleep = False             # we turned the tablet screen off after a run; don't wake it for the preview
@@ -430,6 +438,7 @@ class Engine:
                         check = getattr(self.tasks, "check_maintenance", None)
                         if check:                       # 维护弹窗和断线弹窗长得一样（同一个「确认」），点之前先看是不是维护
                             check(self, frame)
+                        self.guard_tap(m.x, m.y, label, frame)
                         with self.dev_lock:
                             self.dev.tap(m.x, m.y)
                         closed += 1
@@ -481,9 +490,76 @@ class Engine:
                 raise NetworkStuck("断线弹窗反复出现")
             if abs(x - hit[0]) < 300 and abs(y - hit[1]) < 150:
                 return                          # 这一下本来就是去点弹窗按钮的，已经点过了
+        self.guard_tap(x, y, label, frame)
         with self.dev_lock:
             px, py = self.dev.tap(x, y)
         self.log(f"点击{label}（{px}, {py}）")
+
+    # ---- 防误触充值 / 花钻（用户 2026-12-13，学 cherrytale-auto 的两层护栏）：一直开着，面板里没有开关 ----
+    # 每个游戏在 tasks.SPEND_GUARD 里写自己的规则（两个游戏的画面不一样，不共用）：
+    #   zones      禁区：(x, y, w, h) 落在里面就不点（顶栏货币旁的「+」这类只通向购买的按钮）；
+    #              (x, y, w, h, 标题框, 字) ＝只在标题框里认得出那个字时才算禁区（某个弹窗里的某几格）
+    #   words      落点复核：点之前认一遍落点所在的那一条按钮（左右各 GUARD_STRIP[0]、上下各 GUARD_STRIP[1]），
+    #              认出这些字（正则）就不点；同一条里有 free 的字（「免费」）不算
+    #   confirm / body_roi / body_words   落点是「确认」这类按钮时，再认一遍弹窗正文，正文里有花钱的字也不点
+    # 拦下＝存一张标了落点的截图、这一轮停下、发通知；玩家自己在面板里选了要花钻的步骤用 `with e.allow_spend("…")` 放行。
+    GUARD_STRIP = (300, 55)
+
+    @contextmanager
+    def allow_spend(self, why: str):
+        """玩家在面板里选了要花钻的那一步（买体力、买次数、宴席邀好友…）：这里面的点击不过防误触。"""
+        before, self._spend_ok = self._spend_ok, why
+        try:
+            yield
+        finally:
+            self._spend_ok = before
+
+    def guard_verdict(self, x: int, y: int, frame: np.ndarray) -> tuple[str, tuple[int, int, int, int]] | None:
+        """这一下该不该拦：返回（原因, 画在截图上的框）；不用拦返回 None。"""
+        rules = getattr(self.tasks, "SPEND_GUARD", None)
+        if not rules:
+            return None
+        for zone in rules.get("zones", ()):
+            zx, zy, zw, zh = zone[:4]
+            if not (zx <= x < zx + zw and zy <= y < zy + zh):
+                continue
+            if len(zone) == 4:
+                return "落点在购买入口的禁区里", (zx, zy, zw, zh)
+            if zone[5] in re.sub(r"\s", "", self.ocr_spots([zone[4]], frame)):
+                return f"落点在「{zone[5]}」窗的禁区里", (zx, zy, zw, zh)
+        dx, dy = self.GUARD_STRIP
+        h0, w0 = frame.shape[:2]
+        x0, y0 = max(0, x - dx), max(0, y - dy)
+        strip = (x0, y0, min(w0, x + dx) - x0, min(h0, y + dy) - y0)
+        text = re.sub(r"\s", "", self.ocr_spots([strip], frame))
+        hit = re.search(rules["words"], text) if rules.get("words") else None
+        if hit and not (rules.get("free") and re.search(rules["free"], text)):
+            return f"落点的按钮上认出「{hit.group(0)}」", strip
+        if rules.get("confirm") and rules.get("body_roi") and re.search(rules["confirm"], text):
+            body = re.sub(r"\s", "", self.ocr_spots([rules["body_roi"]], frame))
+            hit = re.search(rules["body_words"], body)
+            if hit:
+                return f"确认窗的正文里认出「{hit.group(0)}」", tuple(rules["body_roi"])
+        return None
+
+    def guard_tap(self, x: int, y: int, label: str, frame: np.ndarray) -> None:
+        """点之前过一遍防误触；该拦就存图、记下、抛 SpendBlocked（这一轮之后一下都不再点）。"""
+        if self.spend_blocked:
+            raise SpendBlocked(self.spend_blocked)
+        if self._spend_ok:
+            return
+        verdict = self.guard_verdict(x, y, frame)
+        if not verdict:
+            return
+        why, (bx, by, bw, bh) = verdict
+        self.spend_blocked = f"防误触：要点{label or '这一下'}（{x}, {y}），{why}，没有点，这一轮停下"
+        if self.run_dir:
+            img = frame.copy()
+            cv2.rectangle(img, (bx, by), (bx + bw, by + bh), (0, 0, 255), 4)
+            cv2.drawMarker(img, (x, y), (0, 0, 255), cv2.MARKER_CROSS, 60, 4)
+            cv2.imencode(".png", img)[1].tofile(str(self.run_dir / "spend_blocked.png"))
+        self.log(self.spend_blocked, "error")
+        raise SpendBlocked(self.spend_blocked)
 
     def busy(self, frame: np.ndarray) -> bool:
         """The game is waiting on the network: taps are ignored. The spinner, plus the pack's own
@@ -856,7 +932,7 @@ class Engine:
 
     # ---- running ----------------------------------------------------
     def start(self, segment_ids: list[str], *, managed_power: bool = False, label: str = "", slot: str = "") -> bool:
-        if self._thread and self._thread.is_alive():
+        if (self._thread and self._thread.is_alive()) or self.probing:
             return False
         self._stop.clear()
         self._takeover = False
@@ -894,6 +970,7 @@ class Engine:
                     st["status"] = "off" if st["id"] in skip.get(seg["id"], ()) else "pending"
                     st["detail"] = ""
         self._restarts = 0
+        self.spend_blocked = ""
         self.tablet_asleep = False
         self.dev.locked_out = ""
         self.log(f"开始运行：{self.game_title}")
@@ -963,6 +1040,13 @@ class Engine:
             self.log("已按要求停止", "warn")
         except GameNotInstalled:
             final = "incomplete"
+        except SpendBlocked as e:
+            # 防误触拦下了一次充值 / 花钻的点击：这一轮停下，不重启游戏；没做的照样记续接，并发一条通知
+            final = "incomplete"
+            try:
+                self.dev.notify("spend", "AutoLabs：防误触拦下了一次点击", f"{datetime.now():%H:%M} {e}")
+            except Exception as x:                    # 通知发不出去不影响收尾
+                self.log(f"防误触的通知没发出去：{x}", "warn")
         except DeviceLocked as e:
             # 手机锁着解不开：不重启游戏、不存故障包；没做的照样记续接，并发一条通知（失败即停，这一轮不再试）
             final = "incomplete"
@@ -1212,6 +1296,11 @@ class Engine:
             except GameMaintenance as e:
                 reason = str(e)
                 break
+            except SpendBlocked as e:               # 防误触：这一段记失败、存故障包，然后整轮停下（_run 里收尾）
+                with self.lock:
+                    seg["status"], seg["detail"] = "failed", str(e)
+                self._save_fault(seg, self._step, str(e))
+                raise
             except StepFailed as e:
                 if popup_retry and self._stuck_on_popup(e):
                     popup_retry, attempt = False, attempt - 1

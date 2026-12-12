@@ -1,6 +1,8 @@
 """The panel's daily overview: runs sorted into the scheduled logins (no tablet needed)."""
 from datetime import datetime
 
+import pytest
+
 from gamepilot import daily
 
 BJ = daily.BJ
@@ -190,3 +192,38 @@ def test_a_make_up_run_counts_for_every_earlier_login_left_undone():
     assert (d["done"], d["total"]) == (8, 8)
     mail = {s["id"]: next(x for x in s["segments"] if x["id"] == "mail") for s in d["slots"] if s["id"] != "night"}
     assert mail["dawn"]["tries"] == 2 and mail["morning"]["tries"] == 3   # 23:00 手动 goes to morning only
+
+
+def test_player_plans_how_many_logins_when_and_what(tmp_path):
+    flow = {"day_reset_hour": 5, "schedule": SCHEDULE, "oneshot": ["boot", "mail", "guild", "arena", "tasks"],
+            "segments": [{"id": x} for x in ("boot", "guild", "mail", "arena", "tasks")],
+            "presets": {1: [{"time": "22:30", "segments": ["boot", "mail", "guild", "arena", "tasks"]}]}}
+    ids = [s["id"] for s in SCHEDULE]
+    assert sorted(daily.presets(flow)) == sorted({1, len(SCHEDULE)})
+    daily.save_time("p", tmp_path, SCHEDULE, ids[0], "05:20")
+    got = daily.save_plan("p", tmp_path, flow, [
+        {"time": "23:00", "segments": ["tasks", "mail", "nope"]},
+        {"id": ids[0], "time": "5:30", "segments": ["arena", "guild"]}])
+    assert [(s["id"], s["time"], s["segments"]) for s in got] == [
+        (ids[0], "05:30", ["boot", "guild", "arena"]), ("s1", "23:00", ["boot", "mail", "tasks"])]
+    assert daily.load_schedule("p", tmp_path, SCHEDULE) == got and daily.load_times("p", tmp_path) == {}
+    assert daily.load_times_log("p", tmp_path)[-1]["to"] == "05:30"
+    for bad in ([], [{"time": "x", "segments": []}], [{"time": "05:00", "segments": []}] * 2,
+                [{"time": f"0{n}:00", "segments": []} for n in range(7)]):
+        with pytest.raises(ValueError):
+            daily.save_plan("p", tmp_path, flow, bad)
+    (one,) = daily.use_preset("p", tmp_path, flow, 1)
+    assert one["time"] == "22:30" and one["segments"] == ["boot", "mail", "guild", "arena", "tasks"]
+    back = daily.use_preset("p", tmp_path, flow, len(SCHEDULE))
+    assert [s["id"] for s in back] == ids and not daily.plan_file("p", tmp_path).exists()
+    daily.save_mode("p", tmp_path, "manual")
+    assert daily.load_schedule("p", tmp_path, SCHEDULE) == [] and daily.timed_schedule("p", tmp_path, SCHEDULE) == back
+
+
+def test_share_code_round_trip():
+    data = {"v": 1, "pack": "p", "slots": [{"id": "a", "time": "05:05", "segments": ["boot", "邮件"]}], "options": {"n": 2}}
+    code = daily.share_pack(data)
+    assert code.startswith("AL1-") and daily.share_unpack(f" {code[:20]}\n{code[20:]} ") == data
+    for bad in ("", "hello", code[:-6], "AL1-!!!"):
+        with pytest.raises(ValueError):
+            daily.share_unpack(bad)

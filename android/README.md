@@ -1,6 +1,6 @@
 # Android 客户端构建说明
 
-`android/` 是用原生 Java 写的轻量外壳，没有引入 androidx。主要负责全屏加载 WebView 展示本地面板 `http://127.0.0.1:47820`，并通过前台服务每 30 秒检查一次引擎存活状态，挂了就经 Shizuku 以 shell 权限重新拉起。
+`android/` 是用原生 Java 写的轻量外壳，没有引入 androidx。主要负责全屏加载 WebView 展示本地面板 `http://127.0.0.1:47820`，并通过前台服务每 30 秒检查一次引擎存活状态，挂了就经 Shizuku 以 shell 权限重新拉起。覆盖安装升级引擎时先解压到 `.staging` 校验完整后再原子切换，避免解压中断导致坏包。
 
 ## Assets 组成
 
@@ -52,7 +52,7 @@ cd android && ./gradlew :app:assembleRelease
 
 ## 应用内更新配置
 
-客户端默认每 6 小时检查一次新版本，也可以在面板里手动触发检查，是否升级完全由用户决定。发现新版后支持在 App 内直接下载（带进度、速率显示和 SHA-256 校验）并拉起系统安装器覆盖升级，同时也保留浏览器下载的备选方式。
+客户端默认每 6 小时检查一次新版本，打开 App 时如检测到未忽略的新版会自动弹窗提示一次，也可以在面板里手动触发检查，是否升级完全由用户决定。发现新版后支持在 App 内直接下载（带进度、速率显示和 SHA-256 校验）并拉起系统安装器覆盖升级，同时也保留浏览器下载的备选方式。
 
 1. 在 `config/update.yaml` 里填好更新源，两者都留空时完全不发网络请求：
    - `manifest_url`：指向托管在静态站点或对象存储上的 `version.json`（推荐作为主源）
@@ -73,6 +73,6 @@ adb push app-release.apk /data/local/tmp/autolab.apk
 adb shell pm install -r -i com.android.shell /data/local/tmp/autolab.apk
 ```
 
-安装命令执行时需要保持手机解锁，并在弹窗上手动点确认。
+安装命令执行时需要保持手机解锁，并在弹窗上手动点确认。通过无线调试连接多台设备时，若 `adb devices -l` 显示的序列号包含空格，`-s "<serial>"` 记得加引号。
 
 日常只改 Python 代码或面板页面时不用反复重打 APK，直接把改动后的文件 `adb push` 到手机 `/data/local/tmp/gamepilot/app/` 对应位置，杀掉旧的引擎进程，外壳服务会在 30 秒内自动拉起新进程。如果只改了 `panel.html`，连引擎都不用重启，刷新页面就能看到效果。

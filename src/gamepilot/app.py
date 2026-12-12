@@ -32,6 +32,7 @@ from pydantic import BaseModel
 from . import daily
 from . import deadlines
 from . import envcheck
+from . import probe as probe_mod
 from . import unlock as unlock_mod
 from . import power as power_mod
 from . import updater as updater_mod
@@ -136,6 +137,11 @@ class PowerEnterRequest(PowerConfigRequest):
     sleep_now: bool = True
 
 
+def timed_plan() -> list[dict]:
+    """定时页编辑用：定时的那几次（手动模式下也给，方便先排好再切回定时）。"""
+    return daily.timed_schedule(game_id, ROOT, engine.flow_schedule)
+
+
 def planned() -> list[dict]:
     """This game's daily logins with the 配置 ticks applied (what the scheduled runs will do)."""
     return daily.planned(game_id, ROOT, engine.flow, engine.schedule)
@@ -145,6 +151,9 @@ def keeper() -> None:
     """Background loop: keep the tablet link and preview alive while someone is watching."""
     while True:
         idle = time.monotonic() - last_seen
+        if engine.probing:          # 连接诊断正用着后台屏幕：这里别按「没在跑」把它收掉（真机 2026-12-13：游戏被开到了手机自己的屏幕上）
+            time.sleep(1)
+            continue
         if not engine.running() and power_mod.manager.is_quiet_waiting():
             engine.release_device()
             device.update(connected=False, error="静音值守中，已暂停平板预览以省电", game_running=None, screen=None)
@@ -265,6 +274,7 @@ def state():
             "categories": engine.flow.get("categories") or [], "items_off": daily.load_items_off(game_id, ROOT),
             "day_reset_hour": engine.day_reset_hour, "game_day": engine._game_day(),
             "power": power_mod.manager.light_status(), "mobile": MOBILE, "mode": daily.load_mode(game_id, ROOT),
+            "timed": timed_plan(), "oneshot": daily.planned(game_id, ROOT, engine.flow, [daily.manual_slot(engine.flow)])[0]["segments"], "preset_counts": sorted(daily.presets(engine.flow)), "max_slots": daily.MAX_SLOTS,
             "virtual_display": bool(engine.dev.virtual_display),
             "shot_spec": [{"id": it["id"], "name": it["name"]} for it in getattr(engine.tasks, "STATUS_SHOTS", [])],
             "deadlines": game_deadlines(),
@@ -335,7 +345,7 @@ def power_exit():
 
 @app.post("/api/release")
 def release_device():
-    if not engine.running():
+    if not engine.running() and not engine.probing:
         engine.release_device()
         device.update(connected=False, error="已释放平板连接", game_running=None, screen=None)
     return {"ok": True}
@@ -469,6 +479,68 @@ def save_slot_time(req: TimeRequest):
     return {"ok": True, "schedule": planned(), "plan": engine.schedule, "registered": out}
 
 
+class PlanRequest(BaseModel):
+    slots: list[dict] | None = None
+    preset: int | None = None
+
+
+def _plan_changed() -> dict:
+    engine.schedule = daily.effective_schedule(game_id, ROOT, engine.flow)
+    power_mod.manager._cached_tasks_at = 0.0
+    register_tasks(game_id)
+    return {"ok": True, "schedule": planned(), "plan": engine.schedule, "timed": timed_plan(),
+            "mode": daily.load_mode(game_id, ROOT)}
+
+
+@app.post("/api/plan")
+def save_plan(req: PlanRequest):
+    """定时页：每天几次、各在几点、每次做哪几段（slots），或换成某个次数的预设（preset）。"""
+    try:
+        if req.preset is not None:
+            daily.use_preset(game_id, ROOT, engine.flow, req.preset)
+        else:
+            daily.save_plan(game_id, ROOT, engine.flow, req.slots or [])
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    return _plan_changed()
+
+
+class ShareRequest(BaseModel):
+    code: str
+
+
+def _shared_options() -> list[str]:
+    return [o["id"] for o in engine.options_spec if not o.get("private")]
+
+
+@app.get("/api/share")
+def share_export():
+    """配置码：这个游戏的定时安排、任务勾选、选项（flow.yaml 里标 private 的不带，如竞技场目标的玩家名字）。"""
+    slots = [{"id": s["id"], "time": s["time"], "segments": s["segments"]} for s in timed_plan()]
+    return {"code": daily.share_pack({
+        "v": 1, "pack": game_id, "mode": daily.load_mode(game_id, ROOT), "slots": slots,
+        "items_off": daily.load_items_off(game_id, ROOT),
+        "options": {k: engine.options.get(k) for k in _shared_options()}})}
+
+
+@app.post("/api/share")
+def share_import(req: ShareRequest):
+    try:
+        data = daily.share_unpack(req.code)
+        if data["pack"] != game_id:
+            other = next((g["name"] for g in GAMES if g["id"] == data["pack"]), data["pack"])
+            raise ValueError(f"这是 {other} 的配置码，先切到那个游戏再导入")
+        daily.save_plan(game_id, ROOT, engine.flow, data.get("slots") or [])
+        daily.save_mode(game_id, ROOT, data.get("mode") or "schedule")
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    off = [x for x in data.get("items_off") or [] if isinstance(x, str)]
+    daily.save_items_off(game_id, ROOT, engine.flow, off)
+    opts = data.get("options") if isinstance(data.get("options"), dict) else {}
+    engine.save_options({k: v for k, v in opts.items() if k in _shared_options() and v is not None})
+    return {**_plan_changed(), "items_off": daily.load_items_off(game_id, ROOT), "options": dict(engine.options)}
+
+
 class ModeRequest(BaseModel):
     mode: str
 
@@ -483,7 +555,7 @@ def save_mode(req: ModeRequest):
     engine.schedule = daily.effective_schedule(game_id, ROOT, engine.flow)
     power_mod.manager._cached_tasks_at = 0.0
     register_tasks(game_id)
-    return {"ok": True, "mode": req.mode, "schedule": planned(), "plan": engine.schedule}
+    return {"ok": True, "mode": req.mode, "schedule": planned(), "plan": engine.schedule, "timed": timed_plan()}
 
 
 @app.get("/api/frame.jpg")
@@ -568,6 +640,34 @@ def unlock_test():
     engine.log(f"唤醒解锁自测：{res.message}", "info" if res.unlocked else "warn")
     return {"ok": True, "unlock": {**unlock_mod.status(ROOT), "test": _unlock_test},
             "checks": envcheck.checks(_env_shell, unlock_mod.status(ROOT))}
+
+
+# ---- 连接诊断（2026-12-13，学 cherrytale-auto 的 probe）：只读，不点击；第一次用之前建议做一次 ----
+_probe_lock = threading.Lock()
+
+
+@app.get("/api/probe")
+def probe_last():
+    return {"result": probe_mod.last(ROOT, game_id), "busy": engine.probing}
+
+
+@app.post("/api/probe")
+def probe_run():
+    """做一次连接诊断：连设备、看游戏装没装、抓一帧游戏画面、认一次字。全程不点击；要一两分钟。"""
+    eng = engine
+    if eng.running():
+        return JSONResponse({"ok": False, "error": "正在运行，等这一轮结束再诊断"}, status_code=409)
+    if eng.handed_over:
+        return JSONResponse({"ok": False, "error": f"游戏正接管在{eng.dev_word}屏幕上，先点「交还」再诊断"}, status_code=409)
+    if not _probe_lock.acquire(blocking=False):
+        return JSONResponse({"ok": False, "error": "正在诊断，稍等"}, status_code=409)
+    eng.probing = True
+    try:
+        res = probe_mod.run(eng, ROOT)
+    finally:
+        eng.probing = False
+        _probe_lock.release()
+    return {"ok": True, "result": res}
 
 
 class PauseRequest(BaseModel):

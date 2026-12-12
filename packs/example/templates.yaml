@@ -8,4 +8,6 @@
 #
 # pages:                   # 可选，页面名 -> 对应模板列表（页面名不要和模板名重名）
 #   home: [home_avatar]
+# alts:                    # 可选，同一元素的备选模板（主模板未命中时依次尝试）
+#   next_btn: [next_btn_dark]
 pages: {}

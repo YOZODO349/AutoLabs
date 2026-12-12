@@ -7,10 +7,14 @@ tasks.py 需导出以下成员：
   restart_game(e)  强停并重新拉起应用回到主界面
 
 可选成员：
-  INTERRUPTS       [(模板名, 说明)]，wait 期间命中即自动点击关闭
-  STATUS_SHOTS     每轮前后数值对比配置
+  SPEND_GUARD           防误触充值 / 消耗货币拦截规则字典
+  INTERRUPTS            [(模板名, 说明)]，wait 期间命中即自动点击关闭
+  clear_popup(e, frame) 全局弹窗处理钩子（点击前、读字前与等待期间调用）
+  BUSY(frame)           游戏特有的加载动画判定函数
+  check_maintenance     点击弹窗前识别停服维护画面的钩子
+  STATUS_SHOTS          每轮前后资源及代币数值变化统计配置
 
-所有坐标按 2560x1600 基准编写，引擎负责换算。本文件经 exec 加载，不能使用相对 import。
+所有坐标按 2560x1600 基准编写，引擎负责换算；所有点击请走 e.tap() 以经过防误触检查。本文件经 exec 加载，不能使用相对 import。
 """
 from gamepilot.engine import Engine, HomeLost, StepFailed
 
