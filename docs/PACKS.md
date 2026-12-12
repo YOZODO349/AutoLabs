@@ -26,7 +26,7 @@ packs/<pack_id>/
 | `presets` | 可选，按每日运行次数提供的推荐定时预设（如 `1` / `2` / `4` 次），供玩家在定时页增减次数时套用 |
 | `oneshot` | 任务页点「开始」时的执行顺序，也决定自定义定时单轮内各段的先后顺序 |
 | `categories` | 任务页分组结构：大类下挂小项，`do` 指向段或 `段.步`，`opts` 关联选项，可用 `tip` 展示常显提醒 |
-| `options` | 可配置参数，支持 `bool` / `int` / `choice`（支持文字或自定义图标）/ `text` / `plan`。支持 `help` / `placeholder` 提示；涉及私密信息的选项标 `private: true`（导出配置码时自动排除）；涉及消耗游戏内货币的选项须标 `diamond: true`，且默认值为 `0` 或 `false` |
+| `options` | 可配置参数，支持 `bool` / `int` / `choice`（支持文字、短字 `labels` 或自定义图标 `icons`，可用 `groups` 分排显示、`when` 按其他选项联动显隐）/ `text` / `plan`。支持 `help` / `placeholder` 提示；涉及私密信息的选项标 `private: true`（导出配置码时自动排除）；涉及消耗游戏内货币的选项须标 `diamond: true`，且默认值为 `0` 或 `false` |
 | `deadline_art` | 可选，指定特定倒计时条目在首页使用的卡片背景图 |
 
 ## tasks.py 约定

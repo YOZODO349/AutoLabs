@@ -601,7 +601,9 @@ li.skip .irow .when { color: var(--faint); }
 .opt-text small { font-size: 12px; color: var(--muted); }
 .opt-pick { display: grid; gap: 8px; padding: 10px 12px; }
 .opt-pick > b { font-size: 13.5px; font-weight: 600; }
+.opt-pick > small { font-size: 12px; color: var(--muted); margin-bottom: -2px; }
 .opt-pick > div { display: grid; grid-template-columns: repeat(var(--n, 7), minmax(0, 46px)); gap: 6px; justify-content: space-between; }
+.opt-pick button:not(:has(img)) { background: var(--sunk); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .opt-pick button { width: 100%; aspect-ratio: 1; height: auto; min-height: 0; padding: 0; border-radius: 50%; border: 0; background: none; display: grid; place-items: center; font-size: 12px; opacity: .55; }
 .opt-pick button img { width: 100%; height: 100%; display: block; }
 .opt-pick button[aria-checked="true"] { opacity: 1; box-shadow: 0 0 0 3px var(--accent); }
@@ -2008,10 +2010,16 @@ function optCtl(id) {      // 小项的选项：plan＝选关卡片，int＝加�
   }
   if (o.type === "bool") return `<label class="opt-line"><input type="checkbox" data-opt-bool="${esc(o.id)}" ${v ? "checked" : ""}>${esc(o.name)}</label>`;
   if (o.type === "choice") {      // 点图标选（游戏 B素材关卡类型，用户 2026-12-12：不让玩家填字）
-    const cur = (o.choices || []).some(([id]) => id === v) ? v : String(v ?? "").toLowerCase();
-    return `<div class="opt-pick"><b>${esc(o.name)}</b><div role="radiogroup" aria-label="${esc(o.name)}" style="--n:${(o.choices || []).length}">${(o.choices || []).map(([id, label]) =>
+    // when＝别的选项选了这些值才显示（元素试炼扫第几关）；groups＝分几排、各带小标题（角色素材 / 元素试炼）；labels＝没图标时圆钮里写的短字
+    const specOf = k => lastSpec.find(x => x.id === k);
+    if (o.when && !Object.entries(o.when).every(([k, vals]) => vals.includes(String(lastOptions[k] ?? specOf(k)?.default ?? "").toLowerCase()))) return "";
+    const all = o.choices || [], cur = all.some(([id]) => id === v) ? v : String(v ?? "").toLowerCase();
+    const groups = o.groups ? o.groups.map(([name, ids]) => [name, all.filter(([id]) => ids.includes(id))]) : [["", all]];
+    const n = Math.max(...groups.map(([, list]) => list.length), 1);
+    return `<div class="opt-pick"><b>${esc(o.name)}</b>${groups.map(([name, list]) =>
+      `${name ? `<small>${esc(name)}</small>` : ""}<div role="radiogroup" aria-label="${esc(name || o.name)}" style="--n:${n}">${list.map(([id, label]) =>
       `<button type="button" role="radio" data-opt-pick="${esc(o.id)}" data-val="${esc(id)}" aria-checked="${id === cur}" aria-label="${esc(label)}" title="${esc(label)}">${
-        o.icons?.[id] ? `<img src="${artUrl(o.icons[id])}" alt="">` : esc(label)}</button>`).join("")}</div></div>`;
+        o.icons?.[id] ? `<img src="${artUrl(o.icons[id])}" alt="">` : esc(o.labels?.[id] ?? label)}</button>`).join("")}</div>`).join("")}</div>`;
   }
   return `<label class="opt-text"><span>${esc(o.name)}</span><input type="text" data-opt-text="${esc(o.id)}" value="${esc(v ?? "")}" placeholder="${esc(o.placeholder || "")}" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false">${o.help ? `<small>${esc(o.help)}</small>` : ""}</label>`;
 }
