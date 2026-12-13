@@ -412,6 +412,74 @@ def share_unpack(code: str) -> dict:
     return data
 
 
+def share_game(data: dict, games: list[dict]) -> dict | None:
+    """配置码是这台设备上的哪个游戏：目录名对得上就是它；对不上再按游戏的安装包名认
+    （同一个游戏包在别的设备上目录可以叫别的名字，用户 2026-12-14）。旧码没有安装包名，只按目录名。"""
+    package = data.get("package")
+    return (next((g for g in games if g["id"] == data["pack"]), None)
+            or next((g for g in games if package and g.get("package") == package), None))
+
+
+# ---- 更新公告（用户 2026-12-14：学 MaaEnd，更新后第一次打开弹出，写这次更新做了什么）----
+# 应用和每个游戏包各带一份 changelog.yaml（最新的一版写在最上面：version、date、added / improved / fixed 三栏），
+# 各记各的「看到哪一版」（config/notes_seen.json）。只是面板上的一个窗口，不拦定时运行。
+NOTE_KINDS = ("added", "improved", "fixed")
+NOTES_MAX = 5
+
+
+def read_changelog(path: Path) -> list[dict]:
+    import yaml
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return []
+    out = []
+    for e in data if isinstance(data, list) else []:
+        version = str(e.get("version") or "").strip() if isinstance(e, dict) else ""
+        notes = {k: [str(x) for x in (e.get(k) if version and isinstance(e.get(k), list) else []) if str(x).strip()] for k in NOTE_KINDS}
+        if version and any(notes.values()):
+            out.append({"version": version, "date": str(e.get("date") or ""), **notes})
+    return out
+
+
+def notes_since(log: list[dict], seen: str | None) -> list[dict]:
+    """上次看到 seen 那一版之后的几版；没记过、或记的那一版已经不在清单里：只说最新这一版。"""
+    if not log or log[0]["version"] == seen:
+        return []
+    versions = [e["version"] for e in log]
+    return log[:min(versions.index(seen), NOTES_MAX)] if seen in versions else log[:1]
+
+
+def notes_file(root: Path) -> Path:
+    return root / "config" / "notes_seen.json"
+
+
+def load_notes_seen(root: Path) -> dict[str, str]:
+    try:
+        data = json.loads(notes_file(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+
+
+def save_notes_seen(root: Path, sources: list[dict]) -> dict[str, str]:
+    seen = {**load_notes_seen(root), **{s["key"]: s["log"][0]["version"] for s in sources if s["log"]}}
+    f = notes_file(root)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(seen, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
+    return seen
+
+
+def update_notes(sources: list[dict], seen: dict[str, str], everything: bool = False) -> list[dict]:
+    """sources：[{key, kind: app / pack, name, log, …}]。返回有新内容的那几份（everything＝设置里重看：各自最新一版）。"""
+    out = []
+    for s in sources:
+        entries = s["log"][:1] if everything else notes_since(s["log"], seen.get(s["key"]))
+        if entries:
+            out.append({**{k: v for k, v in s.items() if k not in ("key", "log")}, "version": s["log"][0]["version"], "entries": entries})
+    return out
+
+
 def load_schedule(pack: str, root: Path, flow_schedule: list[dict]) -> list[dict]:
     """到点自动登录的那几次（定时器、计划任务、静音值守都读这个）；手动模式下没有。"""
     if load_mode(pack, root) == "manual":

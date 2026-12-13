@@ -769,6 +769,19 @@ li.skip .irow .when { color: var(--faint); }
 .upd-warn { color: var(--warn); font-size: 12.5px; }
 #upd-dialog .row { flex-wrap: wrap; gap: 8px; }
 #upd-dialog .row .upd-spacer { margin-right: auto; }
+/* ---------- 更新公告（用户 2026-12-14：学 MaaEnd，更新后第一次打开弹出；应用和游戏包分开列，色条 + 标签区分）---------- */
+#notes-dialog { width: 520px; }
+#notes-body { display: grid; gap: 12px; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; margin: 10px 0 16px; }
+.nt { --nt-c: var(--accent); border: 1px solid var(--line); border-left: 4px solid var(--nt-c); border-radius: 12px; background: var(--sunk); padding: 10px 12px 12px; }
+.nt-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nt-head img { flex: none; width: 24px; height: 24px; border-radius: 6px; }
+.nt-kind { flex: none; font-size: 11.5px; font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 999px; color: light-dark(#fff, #14151a); background: var(--nt-c); }
+.nt-pack .nt-kind { color: #fff; }
+.nt-head b { min-width: 0; font-size: 14.5px; overflow-wrap: anywhere; }
+.nt-ver { flex: none; margin-left: auto; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+dialog .nt-sub { margin: 10px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.nt h4 { margin: 8px 0 2px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.nt ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
 /* ---------- 实时画面小窗（用户 2026-12-11：学 MaaEnd，设置里开关，默认关）---------- */
 #preview { margin: 0; justify-self: center; width: min(100%, 520px); }
 .pv-box { position: relative; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; background: #000; box-shadow: var(--shadow), 0 0 0 1px var(--line); }
@@ -924,6 +937,11 @@ dialog.sheet:not([open]) { display: none; }
       <button type="button" id="opt-save" class="primary">保存</button>
     </div>
   </form>
+</dialog>
+<dialog id="notes-dialog" aria-labelledby="notes-title">
+  <h3 id="notes-title">更新公告</h3>
+  <div id="notes-body"></div>
+  <div class="row"><button type="button" class="primary" id="notes-ok" autofocus>知道了</button></div>
 </dialog>
 <dialog id="share-dialog" aria-labelledby="share-title">
   <h3 id="share-title"></h3>
@@ -1095,6 +1113,7 @@ dialog.sheet:not([open]) { display: none; }
         <section class="group" aria-labelledby="sg-upd"><h3 id="sg-upd">更新</h3>
           <div class="srow"><span class="t">当前版本</span><span class="v" id="set-ver">—</span></div>
           <button type="button" class="srow" id="upd-open"><span class="t"><span>检查更新</span><small id="upd-sub" hidden></small></span></button>
+          <button type="button" class="srow" id="notes-open"><span class="t">更新公告</span></button>
         </section>
         <section class="group" aria-labelledby="sg-share"><h3 id="sg-share">配置</h3>
           <button type="button" class="srow" id="share-out"><span class="t">导出配置</span></button>
@@ -1389,6 +1408,7 @@ function render(st) {
     if (stick) box.scrollTop = box.scrollHeight;
   }
   guideAuto();
+  notesAuto();
 }
 
 let pendingKey = "";
@@ -2857,6 +2877,44 @@ function guideAuto() {       // 首次安装自动走完整指引（含强制警
   gChecked = true;
   if (!seen) setTimeout(() => guideOpen(false), 600);
 }
+
+// ---- 更新公告（用户 2026-12-14：学 MaaEnd）：更新后第一次打开弹出，应用和游戏包分开列。只是个窗口，不拦定时运行 ----
+const NOTE_KIND = { app: "应用", pack: "游戏包" }, NOTE_PART = { added: "新增", improved: "优化", fixed: "修复" };
+let notesDone = false, notesBusy = false;
+function notesHTML(list) {
+  return list.map(n => `<section class="nt nt-${esc(n.kind)}"${n.cart?.color ? ` style="--nt-c:${esc(n.cart.color)}"` : ""}>
+    <div class="nt-head">${n.kind === "app" ? '<img src="/icon.png?v=1211b" width="24" height="24" alt="">' : gameIcon(n)}<span class="nt-kind">${NOTE_KIND[n.kind] || ""}</span><b>${esc(n.name)}</b><span class="nt-ver">v${esc(n.version)}${n.entries.length === 1 && n.entries[0].date ? ` · ${esc(n.entries[0].date)}` : ""}</span></div>
+    ${n.entries.map(e => `${n.entries.length > 1 ? `<p class="nt-sub">v${esc(e.version)}${e.date ? ` · ${esc(e.date)}` : ""}</p>` : ""}${Object.keys(NOTE_PART).map(k =>
+      e[k]?.length ? `<h4>${NOTE_PART[k]}</h4><ul>${e[k].map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "").join("")}`).join("")}
+  </section>`).join("");
+}
+async function notesOpen(all = false) {      // 返回 false＝这次没问成 / 被别的窗口挡住，下次再试
+  if (notesBusy || document.querySelector("dialog[open]")) return false;
+  notesBusy = true;
+  let list = null;
+  try { const r = await fetchT(`/api/notes?all=${all ? 1 : 0}`, 8000); if (r.ok) list = (await r.json()).notes || []; } catch {}
+  notesBusy = false;
+  if (!list) return false;
+  if (!list.length) { if (all) toast("没有更新公告"); return true; }
+  if (document.querySelector("dialog[open]")) return false;
+  menuClose();
+  $("notes-body").innerHTML = notesHTML(list);
+  $("notes-dialog").showModal();
+  $("notes-body").scrollTop = 0;
+  return true;
+}
+function notesSeen() { fetchT("/api/notes/seen", 8000, { method: "POST" }).catch(() => {}); }
+function notesAuto() {       // 新装的没有「更新」可说，直接记成看过；使用前警告、别的窗口开着就等它们关掉再弹
+  if (notesDone || notesBusy) return;
+  let guided = "";
+  try { guided = localStorage.getItem(GUIDE_KEY) || ""; } catch {}
+  if (!guided) { notesDone = true; notesSeen(); return; }
+  if (warnNeed() || document.querySelector("dialog[open]")) return;
+  notesOpen().then(ok => { notesDone = ok; });
+}
+$("notes-open").onclick = () => notesOpen(true);
+$("notes-ok").onclick = () => $("notes-dialog").close();
+$("notes-dialog").addEventListener("close", notesSeen);
 
 // ---- 版本更新检测（路线 A：自动检测新版，由用户决定是否更新；优先应用内下载安装，同时保留浏览器下载）----
 let updData = null, updDl = null, updPollTimer = 0, updChecking = false;

@@ -521,7 +521,8 @@ def share_export():
     """配置码：这个游戏的定时安排、任务勾选、选项（flow.yaml 里标 private 的不带，如竞技场目标的玩家名字）。"""
     slots = [{"id": s["id"], "time": s["time"], "segments": s["segments"]} for s in timed_plan()]
     return {"code": daily.share_pack({
-        "v": 1, "pack": game_id, "mode": daily.load_mode(game_id, ROOT), "slots": slots,
+        "v": 1, "pack": game_id, "package": engine.flow.get("package", ""),
+        "mode": daily.load_mode(game_id, ROOT), "slots": slots,
         "items_off": daily.load_items_off(game_id, ROOT),
         "options": {k: engine.options.get(k) for k in _shared_options()}})}
 
@@ -530,9 +531,11 @@ def share_export():
 def share_import(req: ShareRequest):
     try:
         data = daily.share_unpack(req.code)
-        if data["pack"] != game_id:
-            other = next((g["name"] for g in GAMES if g["id"] == data["pack"]), data["pack"])
-            raise ValueError(f"这是 {other} 的配置码，先切到那个游戏再导入")
+        game = daily.share_game(data, GAMES)
+        if game is None:
+            raise ValueError("这台设备上没有这串配置码对应的游戏")
+        if game["id"] != game_id:
+            raise ValueError(f"这是 {game['name']} 的配置码，先切到那个游戏再导入")
         daily.save_plan(game_id, ROOT, engine.flow, data.get("slots") or [])
         daily.save_mode(game_id, ROOT, data.get("mode") or "schedule")
     except ValueError as e:
@@ -542,6 +545,27 @@ def share_import(req: ShareRequest):
     opts = data.get("options") if isinstance(data.get("options"), dict) else {}
     engine.save_options({k: v for k, v in opts.items() if k in _shared_options() and v is not None})
     return {**_plan_changed(), "items_off": daily.load_items_off(game_id, ROOT), "options": dict(engine.options)}
+
+
+APP_CHANGELOG = Path(__file__).with_name("changelog.yaml")
+
+
+def _note_sources() -> list[dict]:
+    return [{"key": "app", "kind": "app", "name": "AutoLabs", "log": daily.read_changelog(APP_CHANGELOG)}] + [
+        {"key": f"pack:{g['id']}", "kind": "pack", "id": g["id"], "name": g["name"], "cart": g.get("cart") or {},
+         "log": daily.read_changelog(ROOT / "packs" / g["id"] / "changelog.yaml")} for g in GAMES]
+
+
+@app.get("/api/notes")
+def notes(all: int = 0):
+    """更新公告：应用和各游戏包上次看过之后更新了什么（all=1：各自最新一版，设置里重看用）。"""
+    return {"notes": daily.update_notes(_note_sources(), daily.load_notes_seen(ROOT), everything=bool(all))}
+
+
+@app.post("/api/notes/seen")
+def notes_seen():
+    daily.save_notes_seen(ROOT, _note_sources())
+    return {"ok": True}
 
 
 class ModeRequest(BaseModel):

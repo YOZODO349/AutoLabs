@@ -229,6 +229,60 @@ def test_share_code_round_trip():
             daily.share_unpack(bad)
 
 
+def test_share_code_finds_its_game_when_the_pack_folder_is_named_differently():
+    """用户 2026-12-14：手机上导出的配置码，平板上同一个游戏导不进去——两台设备上同一个游戏包的目录名不一样。
+    配置码带游戏的安装包名，目录名对不上就按它认。"""
+    games = [{"id": "a_public", "name": "Game A", "package": "com.example.a"},
+             {"id": "b_public", "name": "Game B", "package": "com.example.b"}]
+    assert daily.share_game({"pack": "a_private", "package": "com.example.a"}, games)["id"] == "a_public"
+    assert daily.share_game({"pack": "b_public", "package": "com.example.b"}, games)["id"] == "b_public"
+    assert daily.share_game({"pack": "b_public"}, games)["id"] == "b_public"            # 旧码没有安装包名，照旧按目录名
+    assert daily.share_game({"pack": "a_private"}, games) is None
+    assert daily.share_game({"pack": "c", "package": "com.example.c"}, games) is None
+    assert daily.share_game({"pack": "c", "package": ""}, [{"id": "x", "name": "X", "package": ""}]) is None
+
+
+def test_update_notes_show_what_changed_since_the_version_last_seen(tmp_path):
+    """用户 2026-12-14：学 MaaEnd，更新后第一次打开弹公告，写这次更新做了什么；应用和游戏包各有各的 changelog.yaml、各记各的看到哪一版。"""
+    f = tmp_path / "changelog.yaml"
+    f.write_text("""
+- version: "1.2.0"
+  date: 2026-12-14
+  added: [甲]
+  fixed: [乙, ""]
+- version: 1.1.0
+  improved: [丙]
+- version: 1.0.0
+  added: [首个版本]
+- {version: "", added: [没写版本的不算]}
+- {version: 0.9.0}
+""", encoding="utf-8")
+    log = daily.read_changelog(f)
+    assert [e["version"] for e in log] == ["1.2.0", "1.1.0", "1.0.0"]                       # 最新的在最上面；没内容的不算
+    assert log[0] == {"version": "1.2.0", "date": "2026-12-14", "added": ["甲"], "improved": [], "fixed": ["乙"]}
+    assert daily.read_changelog(tmp_path / "none.yaml") == []
+    (tmp_path / "bad.yaml").write_text("{", encoding="utf-8")
+    assert daily.read_changelog(tmp_path / "bad.yaml") == []
+    assert daily.notes_since(log, "1.2.0") == [] and daily.notes_since([], None) == []
+    assert [e["version"] for e in daily.notes_since(log, "1.0.0")] == ["1.2.0", "1.1.0"]   # 隔了两版：两版的都给
+    assert [e["version"] for e in daily.notes_since(log, None)] == ["1.2.0"]               # 以前没记过看到哪一版：只说最新这一版
+    assert [e["version"] for e in daily.notes_since(log, "0.1.0")] == ["1.2.0"]
+
+    sources = [{"key": "app", "kind": "app", "name": "AutoLabs", "log": log},
+               {"key": "pack:a", "kind": "pack", "id": "a", "name": "Game A", "log": log[1:]},
+               {"key": "pack:b", "kind": "pack", "id": "b", "name": "Game B", "log": []}]
+    assert daily.load_notes_seen(tmp_path) == {}
+    got = daily.update_notes(sources, {})
+    assert [(n["kind"], n["name"], n["version"], len(n["entries"])) for n in got] == [("app", "AutoLabs", "1.2.0", 1), ("pack", "Game A", "1.1.0", 1)]
+    assert "log" not in got[0] and got[1]["id"] == "a"
+    assert daily.save_notes_seen(tmp_path, sources) == {"app": "1.2.0", "pack:a": "1.1.0"}
+    assert daily.update_notes(sources, daily.load_notes_seen(tmp_path)) == []                # 看过就不再弹
+    sources[1]["log"] = log                                                                  # 只有游戏包更新了：只说游戏包
+    got = daily.update_notes(sources, daily.load_notes_seen(tmp_path))
+    assert [(n["kind"], n["version"]) for n in got] == [("pack", "1.2.0")]
+    assert len(daily.update_notes(sources, daily.load_notes_seen(tmp_path), everything=True)) == 2   # 设置里重看：各自最新一版
+
+
 def test_logins_before_the_first_install_are_not_missed(tmp_path):
     now = ts("2026-11-29", "23:00")
     installed = ts("2026-11-29", "12:00")

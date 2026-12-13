@@ -1186,7 +1186,9 @@ class Engine:
         old = {x["id"]: x for x in rec.get("items") or []}
         out = []
         for x in items:
-            row = {**old.get(x["id"], {}), "id": x["id"], "name": x["name"], phase: got.get(x["id"], "")}
+            # label：这一行的名字跟着所选活动换（函数，返回空就用 name）
+            label = x["label"](self) if callable(x.get("label")) else ""
+            row = {**old.get(x["id"], {}), "id": x["id"], "name": label or x["name"], phase: got.get(x["id"], "")}
             # 小图标只是给人看的，剪过一次存在游戏包里（tools/cut_item_icons.py），每轮只读数字（用户 2026-12-07）
             # 默认 art/items/<处>_<样>.png；写了 art 的用它指的那张（会跟着所选活动换的代币：art 是函数，返回 art/ 下的路径或 None）
             art = x["art"](self) if callable(x.get("art")) else x.get("art") if "art" in x else f"items/{it['id']}_{x['id']}.png"
