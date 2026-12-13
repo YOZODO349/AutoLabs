@@ -5,7 +5,7 @@
 manifest_url: ""
 
 # 备源：GitHub 仓库，格式 "owner/repo"（查询 releases/latest 下的 APK）
-github_repo: ""
+github_repo: "YOZODO349/AutoLabs"
 
 # 自动检查间隔（小时），面板内可随时手动检查
 check_interval_hours: 6

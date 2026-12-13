@@ -73,7 +73,7 @@ Android App (WebView 面板 + 前台保活服务)
    - GitHub Releases：<https://github.com/RikkaApps/Shizuku/releases>（下载 `shizuku-*.apk`）
    - Google Play 搜索 Shizuku
 2. 启动 Shizuku：打开后选择通过无线调试启动，首次使用按[官方配对教程](https://shizuku.rikka.app/zh-hans/guide/setup/)完成配对。小米 / POCO 机型记得在开发者选项里开启 `USB 调试（安全设置）`。
-3. 到本仓库 Releases 页面下载 AutoLabs 的 APK 并安装，建议核对发布页提供的 SHA-256。（首个测试版 APK 尚未发布；发布前可按 [`android/README.md`](android/README.md) 自行构建。）
+3. 到本仓库 [Releases](https://github.com/YOZODO349/AutoLabs/releases) 页面下载 `AutoLabs-<版本>-arm64-v8a.apk` 并安装，建议核对发布页提供的 SHA-256 与签名证书指纹。测试版 APK 已内置 Rise of Eros 与 Cherry Tale 两个游戏包；也可按 [`android/README.md`](android/README.md) 自行构建。
 4. 打开 AutoLabs，按引导页完成 Shizuku 授权（建议选始终允许），App 会自动解压引擎运行环境，约一分钟后进入面板。
 5. 切到「定时」页运行环境检查，按提示一键补齐电池优化白名单、精确闹钟、通知权限等项目。
 6. 确认手机已装好目标游戏并手动登录过账号。未安装目标游戏时，面板顶栏会提示「未装游戏」，启动任务也会直接中止。

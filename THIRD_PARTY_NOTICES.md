@@ -40,4 +40,4 @@ Release APK 中的 `runtime.tar` 由 Termux 环境打包而来（见 `android/to
 | Termux 基础运行库 (`libandroid-support`、`zlib`、`openssl`、`libffi` 等) | 各组件原有协议，见 [termux-packages](https://github.com/termux/termux-packages) | |
 | Termux 编译版 FFmpeg | GPL-3.0-or-later（启用了 `--enable-gpl --enable-version3`） | 依据 GPL-3.0 第 13 条可与 AGPL-3.0 代码组合分发，APK 中 AutoLabs 部分适用 AGPL-3.0，FFmpeg 适用 GPL-3.0；对应源码位于 termux-packages 的 `packages/ffmpeg` |
 
-打包新版本运行时发布 APK 前，请在构建所用的 Termux 环境中导出 `pkg list-installed` 与 `pip list` 附于 Release 说明，核对是否有新增依赖需要补入本清单。
+运行环境里每个 Python 包和原生库的版本与协议、对应源码的取得方式，见 [`docs/RUNTIME_LICENSES.md`](docs/RUNTIME_LICENSES.md)。
