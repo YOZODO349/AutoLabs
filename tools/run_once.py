@@ -1,7 +1,7 @@
 """Run some segments of one game right here, without the panel, printing the log as it goes.
 
 usage: python tools/run_once.py <pack> <segment> [<segment> ...] [--config config/xxx.yaml] [--label 文字]
-e.g.   python tools/run_once.py game_a boot dispatch
+e.g.   python tools/run_once.py rise_of_eros boot dispatch
 """
 import sys
 import time

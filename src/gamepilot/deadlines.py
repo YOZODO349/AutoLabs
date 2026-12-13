@@ -1,8 +1,8 @@
 """活动结束倒计时（用户 2026-12-06）：以游戏里官方显示的为准。
 
 每个游戏的 tasks.py 路过活动页时把官方的时间读出来交给 Engine.note_deadline：
-  游戏 B：降临活动页中间的绿色倒计时「13d 03:21:25」→ 结束时刻 = 读到的那一刻 + 剩余；
-  游戏 A：活动主页底部的活动期间「2026/11/10 11:00～2026/12/08 10:59」→ 取后面那个时刻（GMT+8）。
+  樱境：降临活动页中间的绿色倒计时「13d 03:21:25」→ 结束时刻 = 读到的那一刻 + 剩余；
+  欲神：活动主页底部的活动期间「2026/11/10 11:00～2026/12/08 10:59」→ 取后面那个时刻（GMT+8）。
 存在 runs/deadlines_<pack>.json：{id: {name, end, raw, read_at, kind}}，面板每秒按 end 自己倒数。
 游戏里还没读到的活动，先按 flow.yaml 目录里写的 until（普查 / 公告时记的）显示，并标明不是游戏里读的。
 """
@@ -25,8 +25,8 @@ _UNTIL = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?")
 
 def parse_left(text: str) -> int | None:
     """「13d 03:21:25」/「12d16:58:04」/「03:21:25」→ 剩余秒数；读不成这个样子返回 None。
-    OCR 有时在 d 后面多读出一个点「19d.00:40:54」（游戏 B 2026-12-11），也算。
-    OCR 有时把天数排到后面「09:24:42 18d」（游戏 B 2026-12-11 23:35，旧代码丢了 18 天，记成 12-12 结束），也算。"""
+    OCR 有时在 d 后面多读出一个点「19d.00:40:54」（樱境 2026-12-11），也算。
+    OCR 有时把天数排到后面「09:24:42 18d」（樱境 2026-12-11 23:35，旧代码丢了 18 天，记成 12-12 结束），也算。"""
     m = _LEFT.search(text or "")
     if not m:
         return None
@@ -97,13 +97,13 @@ def record(pack: str, root: Path, key: str, name: str, end: float, raw: str, kin
     A reading that moves an already known end by more than SAME_S is only believed the second time in a row
     ("doubt" first): one misread digit must not move the countdown by days. Unless it agrees with `expect`
     (the end flow.yaml's catalog says, from the announcement / survey): then it is believed at once
-    (游戏 B 2026-12-11: the anniversary moved the ruins from 12-16 to 12-30 and the old end stayed up for days).
+    (樱境 2026-12-11: the anniversary moved the ruins from 12-16 to 12-30 and the old end stayed up for days).
     """
     now = time.time() if now is None else now
     data = {k: dict(v) for k, v in load(pack, root).items()}
     old = data.get(key)
     rec = {"name": name, "end": round(end), "raw": raw, "read_at": round(now), "kind": kind}
-    if label:                                          # 倒数的是什么（游戏 B荣耀之巅：「距开始」/「距结束」）；不写＝活动结束
+    if label:                                          # 倒数的是什么（樱境荣耀之巅：「距开始」/「距结束」）；不写＝活动结束
         rec["label"] = label
     if not old or old["end"] < now:                    # 没读到过，或者上一期已经结束（换期了）
         data[key], out = rec, "new"
@@ -122,7 +122,7 @@ def record(pack: str, root: Path, key: str, name: str, end: float, raw: str, kin
 
 
 def forget(pack: str, root: Path, key: str) -> bool:
-    """Drop one reading (游戏 B荣耀之巅：读到「赛季倒数」就把「开赛倒数」那条拿掉，反过来也是). True if there was one."""
+    """Drop one reading (樱境荣耀之巅：读到「赛季倒数」就把「开赛倒数」那条拿掉，反过来也是). True if there was one."""
     data = {k: dict(v) for k, v in load(pack, root).items()}
     if key not in data:
         return False
@@ -151,7 +151,7 @@ def catalog(flow: dict) -> list[dict]:
 
 
 def groups(flow: dict) -> dict[str, dict]:
-    """Catalog `groups:` — activities shown as one countdown on the panel (游戏 B 2026-12-11: the 12 anniversary ruins
+    """Catalog `groups:` — activities shown as one countdown on the panel (樱境 2026-12-11: the 12 anniversary ruins
     all end together, one row 「周年遗迹全家桶」 instead of twelve)."""
     return {g["id"]: g for o in flow.get("options") or [] for g in (o.get("catalog") or {}).get("groups") or [] if g.get("id")}
 

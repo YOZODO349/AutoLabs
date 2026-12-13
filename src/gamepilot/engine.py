@@ -57,7 +57,7 @@ class HomeLost(StepFailed):
 
 
 class GameMaintenance(StepFailed):
-    """游戏在停服维护（游戏 B：标题页弹「系统资讯 / 系统维护中」，2026-12-09 08:10）：不是程序的错，不重启游戏、不存故障包，
+    """游戏在停服维护（樱境：标题页弹「系统资讯 / 系统维护中」，2026-12-09 08:10）：不是程序的错，不重启游戏、不存故障包，
     这一轮停下，没做的段照旧记下（维护结束后续接或等下一次定时顺带补），并给手机发一条通知告诉用户。"""
     not_a_fault = True
 
@@ -136,7 +136,7 @@ class Engine:
         and spends the once-a-day resource a second time.
         """
         legacy = ROOT / "runs" / "daily_state.json"
-        if pack != "game_a" or self._daily_file.exists() or not legacy.exists():
+        if pack != "rise_of_eros" or self._daily_file.exists() or not legacy.exists():
             return
         try:
             state = json.loads(legacy.read_text(encoding="utf-8"))
@@ -204,7 +204,7 @@ class Engine:
             elif kind == "choice":
                 if value not in [c[0] for c in spec[key].get("choices", [])]:
                     continue
-            elif kind == "plan":            # 有序清单（如游戏 B降临要扫的关卡），每项是一个小字典，游戏包自己解释
+            elif kind == "plan":            # 有序清单（如樱境降临要扫的关卡），每项是一个小字典，游戏包自己解释
                 if not isinstance(value, list):
                     continue
                 value = [dict(v) for v in value if isinstance(v, dict)]
@@ -455,7 +455,7 @@ class Engine:
             time.sleep(0.2)
 
     def clear_popup(self, frame: np.ndarray | None = None) -> tuple[int, int] | None:
-        """Global pop-ups that can show up at any moment (tasks.clear_popup; 游戏 B 2026-12-11 user: the disconnect window).
+        """Global pop-ups that can show up at any moment (tasks.clear_popup; 樱境 2026-12-11 user: the disconnect window).
         Checked before every tap, before reading text and first thing when a segment gets stuck.
         Returns where the pop-up was tapped away, or None when there was none."""
         hook = getattr(self.tasks, "clear_popup", None)
@@ -650,7 +650,7 @@ class Engine:
             bands.append((y, y + hh))
             y += hh + 12
         found: dict[int, list[tuple[float, str]]] = {}
-        # 写了 bar 的（游戏 A顶栏：整条靠右排，哪个数字位数一变，它左边的全跟着挪）：写死的数字框会切掉前几位
+        # 写了 bar 的（欲神顶栏：整条靠右排，哪个数字位数一变，它左边的全跟着挪）：写死的数字框会切掉前几位
         # （2026-12-07：水晶 15749 读成 5749、红钻 20 读成 0，图标也跟着剪歪）。整条认一次，从左到右第几串数字就是第几样。
         for bar in dict.fromkeys(it["bar"] for it in items if it.get("bar")):
             idx = [i for i, it in enumerate(items) if it.get("bar") == bar]
@@ -761,7 +761,7 @@ class Engine:
             return None
 
     def forget_deadline(self, key: str) -> None:
-        """Drop a countdown that no longer applies (游戏 B荣耀之巅：开赛后拿掉「距开始」那条)."""
+        """Drop a countdown that no longer applies (樱境荣耀之巅：开赛后拿掉「距开始」那条)."""
         deadlines.forget(self.pack_dir.name, ROOT, key)
 
     # ---- once-a-day memory, for actions the game itself does not count ----
@@ -852,7 +852,7 @@ class Engine:
                     why += f"（{s['detail']}）"
                 left[s["id"]] = {"id": s["id"], "name": s["name"], "why": why}
         if left:
-            # 领奖类的段（游戏 B：任务）排在没做完的段后面：续接把那些做完后会多出能领的，所以也留进续接再做一次
+            # 领奖类的段（樱境：任务）排在没做完的段后面：续接把那些做完后会多出能领的，所以也留进续接再做一次
             first_left = min(segment_ids.index(i) for i in left)
             for i in getattr(self.tasks, "REDO_AFTER_LEFTOVERS", ()):
                 seg = next((s for s in self.segments if s["id"] == i), None)
@@ -875,7 +875,7 @@ class Engine:
 
     def turn_on_item(self, key: str, why: str = "") -> bool:
         """Tick an item of the 配置 column back on ("<category>/<item>") and let this run do its steps too
-        (游戏 B荣耀之巅 2026-12-11: un-ticked during the off-season, the new season went two days unplayed). True if it was off."""
+        (樱境荣耀之巅 2026-12-11: un-ticked during the off-season, the new season went two days unplayed). True if it was off."""
         pack = self.pack_dir.name
         off = daily.load_items_off(pack, ROOT)
         if key not in off:
@@ -987,7 +987,7 @@ class Engine:
         try:
             if self.dev.virtual_display:
                 # 每轮都新建虚拟屏：空着的虚拟屏过了系统的熄屏时间（10 分钟）会被系统关掉，
-                # 之后开在上面的游戏不出画面（2026-12-01 22:30 游戏 B整轮黑屏就是这样）
+                # 之后开在上面的游戏不出画面（2026-12-01 22:30 樱境整轮黑屏就是这样）
                 self.release_device()
             self.ensure_device()
             if not self.dev.is_installed(self.tasks.PACKAGE):
@@ -1236,7 +1236,7 @@ class Engine:
                 if phase == "after" and it["id"] in self._shot_run:
                     self._shot_run[it["id"]]["clean"] = True
             except (StepFailed, NetworkStuck) as e:
-                if getattr(e, "not_a_fault", False):       # 那一页现在本来就进不去（游戏 B荣耀之巅休赛）：不算没截到
+                if getattr(e, "not_a_fault", False):       # 那一页现在本来就进不去（樱境荣耀之巅休赛）：不算没截到
                     self.log(f"截图（{word}）跳过「{it['name']}」：{e}")
                     continue
                 with self.lock:
@@ -1333,7 +1333,7 @@ class Engine:
         return False
 
     def _stuck_on_popup(self, e: Exception) -> bool:
-        """一段卡住了，先看是不是断线弹窗挡着（游戏 B 2026-12-11 用户定）：是就点确认，不重启游戏，重做这一段（只给一次）。"""
+        """一段卡住了，先看是不是断线弹窗挡着（樱境 2026-12-11 用户定）：是就点确认，不重启游戏，重做这一段（只给一次）。"""
         try:
             if not self.clear_popup():
                 return False

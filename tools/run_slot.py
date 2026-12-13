@@ -1,6 +1,6 @@
 """Run one of a game's daily logins (the `schedule:` list in its flow.yaml). Used by Windows Task Scheduler.
 
-usage: run_slot.py <pack> <slot id>        e.g.  run_slot.py game_b night
+usage: run_slot.py <pack> <slot id>        e.g.  run_slot.py cherry_tale night
        run_slot.py <pack> --list           show the slots
 
 Talks to the panel's local server (starts it hidden if it is not running), so a run started this way

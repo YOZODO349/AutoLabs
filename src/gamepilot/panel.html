@@ -1865,7 +1865,7 @@ function nextRun(time, nowSec) {
   const wait = (h * 60 + m - bjMinutes(nowSec * 1000) + 1440) % 1440 || 1440;
   return { wait, day: BJDAY.format((nowSec + wait * 60) * 1000) === BJDAY.format(nowSec * 1000) ? "今天" : "明天" };
 }
-// ---- 计划页（2026-12-03 用户：要简单，少字）：定时 / 手动二选一；手动＝一个大按钮做完今天；游戏 B另有「降临体力花在哪」 ----
+// ---- 计划页（2026-12-03 用户：要简单，少字）：定时 / 手动二选一；手动＝一个大按钮做完今天；樱境另有「降临体力花在哪」 ----
 // 图标是照游戏里图标的意思自己画的简笔示意（红沙漏、绿循环箭头、金宝剑、蓝手柄、城堡、带锁孔的书）；活动写了 art: 就用活动卡图（tools/draw_icons.py 自己画的），这些只在没有卡图时兜底
 const GI = {
   hourglass: `<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="3.5" width="18" height="3.2" rx="1.6" fill="#a8282b"/><rect x="7" y="25.3" width="18" height="3.2" rx="1.6" fill="#a8282b"/>
@@ -1895,7 +1895,7 @@ function evArt(ev) { return ev?.art ? `<img class="ga" src="${artUrl(ev.art)}" a
 function withIcons(text) {
   return Object.entries(lastState?.icons || {}).reduce((h, [w, path]) => h.split(esc(w)).join(`${esc(w)}<img class="gico" src="${artUrl(path)}" alt="">`), esc(text));
 }
-function tokenLine(ev) {     // 游戏 B写 token: {name, icon}；游戏 A一关掉好几样，写 tokens: [{name, icon, n}]
+function tokenLine(ev) {     // 樱境写 token: {name, icon}；欲神一关掉好几样，写 tokens: [{name, icon, n}]
   const list = ev?.tokens || (ev?.token ? [ev.token] : []);
   return list.length ? `<span class="tok"><span>可获得的代币：</span>${list.map(t => `<span><img class="gico" src="${artUrl(t.icon)}" alt="">${esc(t.name)}${t.n ? ` ×${t.n}` : ""}</span>`).join("")}</span>` : "";
 }
@@ -1912,7 +1912,7 @@ function arrNow() {     // 现在选的活动（只选一个）
   const it = arrPlan();
   return arrCat().events.find(e => e.id === it?.ev);
 }
-function arrStage(ev) {   // 选的第几关（游戏 B 2026-12-11 起能选前面的关；没选过＝最高一关）
+function arrStage(ev) {   // 选的第几关（樱境 2026-12-11 起能选前面的关；没选过＝最高一关）
   const n = Number(arrPlan()?.stage) || 0, top = (ev?.stages || []).length;
   return n >= 1 && n <= top ? n : top;
 }
@@ -1925,7 +1925,7 @@ function evEnded(ev) {
 }
 function arrWhere(ev) {
   const { cat, areas } = arrCat(), a = areas[ev.area];
-  if (cat.event?.where) return cat.event.where;      // 游戏 A：目录里直接写游戏里的路径
+  if (cat.event?.where) return cat.event.where;      // 欲神：目录里直接写游戏里的路径
   return a && CARD[a.card] ? `${CARD[a.card].name} › ${a.tab || a.name}` : "";
 }
 function arrCard() {
@@ -1939,7 +1939,7 @@ function arrCard() {
       <span class="t"><small>${withIcons(cat.title || "降临的体力花在")}</small><b>${esc(name)}</b></span>
       <span class="arr-btns"><button type="button" class="small" id="arr-change">换一个</button></span></div>${info}</article>`;
 }
-function manualOpts(st) {     // 手动模式才有的选项（游戏 A：手动时用不用药水），放在任务页最上面
+function manualOpts(st) {     // 手动模式才有的选项（欲神：手动时用不用药水），放在任务页最上面
   const opts = lastSpec.filter(o => o.manual && o.type === "bool");
   if (st.mode !== "manual" || !opts.length) return "";
   return `<article class="slot">${opts.map(o => `<label class="opt-line" style="padding:12px 14px"><input type="checkbox" data-opt-bool="${esc(o.id)}" ${lastOptions[o.id] ? "checked" : ""}>${esc(o.name)}</label>`).join("")}</article>`;
@@ -1948,7 +1948,7 @@ async function saveOpt(id, value) {
   const d = await post("/api/options", { values: { [id]: value } });
   if (d) { lastOptions = d.options; planKey = ""; rerender(); }
 }
-function arrItem() {     // 选关卡片所在的那一项任务（游戏 B「降临 › 扫降临」）
+function arrItem() {     // 选关卡片所在的那一项任务（樱境「降临 › 扫降临」）
   const id = arrSpec()?.id;
   for (const c of lastState?.categories || []) for (const i of c.items) if ((i.opts || []).includes(id)) return { c, i };
   return null;
@@ -1962,7 +1962,7 @@ function renderArr() {
   $("arr-title").innerHTML = withIcons(cat.pick_title || "降临的体力花在哪");
   $("arr-pick").innerHTML = events.map(e => { const a = areas[e.area]; return a && a.pick !== false && !evEnded(e) ? `<button type="button" class="${e.art ? "has-art" : a.icon ? "" : "no-icon"}" data-arr-ev="${esc(e.id)}" aria-pressed="${cur?.id === e.id}">
     ${evArt(e) || (a.icon ? gi(a.icon, a.card) : "")}<b>${esc(e.label || e.name)}</b><small>${e.label ? `${esc(e.name)} · ` : ""}${e.cost ? withIcons(`每次 ${e.cost} 精力`) : esc(arrWhere(e))}</small>${tokenLine(e)}${e.note ? `<small class="arr-note">${esc(e.note)}</small>` : ""}</button>` : ""; }).join("");
-  // 游戏 B（用户 2026-12-11）：高级关卡有难度，有的玩家只通关了前几关——前面的关也能选，选了就反复扫那一关（体力不够那关时照旧往低一关降）
+  // 樱境（用户 2026-12-11）：高级关卡有难度，有的玩家只通关了前几关——前面的关也能选，选了就反复扫那一关（体力不够那关时照旧往低一关降）
   const stages = cur && !evEnded(cur) ? cur.stages || [] : [], at = arrStage(cur);
   const rows = stages.length > 1 && cur?.kind !== "ruins" ? `<div class="arr-stages"><b>扫哪一关</b><div>${stages.map((c, k) => `<button type="button" data-arr-stage="${k + 1}" aria-pressed="${k + 1 === at}">
       <b>关卡${k + 1}</b>${c ? `<small>${withIcons(`每次 ${c} 体力`)}</small>` : ""}</button>`).join("")}</div>
@@ -2018,7 +2018,7 @@ function optCtl(id) {      // 小项的选项：plan＝选关卡片，int＝加�
         <button type="button" data-dia="${esc(o.id)}" data-step="1" ${n >= max ? "disabled" : ""} aria-label="${esc(o.name)}加一">+</button></div></div>`;
   }
   if (o.type === "bool") return `<label class="opt-line"><input type="checkbox" data-opt-bool="${esc(o.id)}" ${v ? "checked" : ""}>${esc(o.name)}</label>`;
-  if (o.type === "choice") {      // 点图标选（游戏 B素材关卡类型，用户 2026-12-12：不让玩家填字）
+  if (o.type === "choice") {      // 点图标选（樱境素材关卡类型，用户 2026-12-12：不让玩家填字）
     // when＝别的选项选了这些值才显示（元素试炼扫第几关）；groups＝分几排、各带小标题（角色素材 / 元素试炼）；labels＝没图标时圆钮里写的短字
     const specOf = k => lastSpec.find(x => x.id === k);
     if (o.when && !Object.entries(o.when).every(([k, vals]) => vals.includes(String(lastOptions[k] ?? specOf(k)?.default ?? "").toLowerCase()))) return "";
@@ -2097,7 +2097,7 @@ $("plan").addEventListener("click", e => {
   if (more) { e.preventDefault(); openSheet(more.dataset.sheet); return; }
   const id = e.target.closest("[data-cat-open]")?.dataset.catOpen;
   if (!id) return;
-  // 大类里只有选关那一项（游戏 B「降临」）：点开直接弹选关窗，不再多一层子目录（用户 2026-12-11）
+  // 大类里只有选关那一项（樱境「降临」）：点开直接弹选关窗，不再多一层子目录（用户 2026-12-11）
   const only = (lastState?.categories || []).find(c => c.id === id)?.items;
   if (only?.length === 1 && arrItem()?.i === only[0]) { openArr(); return; }
   catOpen.has(id) ? catOpen.delete(id) : catOpen.add(id);

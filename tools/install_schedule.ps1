@@ -2,7 +2,7 @@
 # the panel's 未来运行预设 runs it by itself when a time is changed there, see config\times_<pack>.json).
 # Triggers are written in UTC ("Z"), because Beijing has no daylight saving time but this PC's zone does.
 #   powershell -ExecutionPolicy Bypass -File tools\install_schedule.ps1
-param([string]$Pack = "game_b")
+param([string]$Pack = "cherry_tale")
 
 $root = Split-Path -Parent $PSScriptRoot
 $py = Join-Path $root ".venv\Scripts\pythonw.exe"

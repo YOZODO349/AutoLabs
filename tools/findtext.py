@@ -29,7 +29,7 @@ d = Device.from_config(); d.connect()
 frame = d.screenshot()
 cv2.imwrite(shot, frame)
 
-eng = Engine("game_a")
+eng = Engine("rise_of_eros")
 x, y, w, h = roi if roi else (0, 0, frame.shape[1], frame.shape[0])
 boxes = eng.ocr_boxes((x, y, w, h), frame)
 for text, cx, cy in boxes:
