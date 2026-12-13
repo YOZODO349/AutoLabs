@@ -83,7 +83,7 @@ final class Engine {
     }
 
     /** 从 APK 里把运行环境和代码解到 /data/local/tmp/gamepilot；先解到临时目录验完再切换，防止中断变砖。 */
-    static Shell.Result install(Context ctx) {
+    static synchronized Shell.Result install(Context ctx) {
         String apk = ctx.getApplicationInfo().sourceDir;
         String meta = apkMetaJson(ctx);
         String sh = "set -e; G=" + DIR + "; APK='" + apk + "'\n"

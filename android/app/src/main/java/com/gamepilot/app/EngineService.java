@@ -87,8 +87,10 @@ public class EngineService extends Service {
         return ensure(this);
     }
 
-    /** 一轮检查（必要时安装、启动引擎），返回给人看的状态。 */
-    static String ensure(Context c) {
+    /** 一轮检查（必要时安装、启动引擎），返回给人看的状态。
+     *  synchronized：后台每 30 秒一轮和 App 里点「启动引擎」会同时进来，两边一起装引擎会互删临时目录，
+     *  装出来缺 packs/、config/（2026-12-13 平板全新安装实测）。 */
+    static synchronized String ensure(Context c) {
         if (Engine.alive()) {
             // App 更新过、手机上的引擎代码还是旧的：等引擎空闲（没在跑任务）时换上新代码再启动
             if (!Shell.ready()) return "引擎运行中";
@@ -114,7 +116,7 @@ public class EngineService extends Service {
         Shell.Result r = Engine.start();
         for (int i = 0; i < 30 && !Engine.alive(); i++) SystemClock.sleep(1000);
         if (Engine.alive()) return "引擎运行中";
-        String why = Shell.run("tail -n 1 /data/local/tmp/gamepilot/app/runs/mobile.log", 5).out;   // 引擎自己的报错比启动命令的输出有用
+        String why = Shell.run("tail -n 20 /data/local/tmp/gamepilot/app/runs/mobile.log | grep -v '引擎退出' | tail -n 1", 5).out;   // 引擎自己的报错比启动命令的输出有用
         return "引擎没起来：" + tail(why.isEmpty() ? r.out : why) + "\n（可在 GitHub Issues 反馈这句话）";
     }
 
