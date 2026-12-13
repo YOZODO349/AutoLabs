@@ -1342,7 +1342,7 @@ function render(st) {
   const noGame = d.connected && d.game_installed === false;
   chip($("c-game"), d.connected && (d.game_running || noGame) ? d.game_running : null, noGame ? "未装游戏" : d.game_running ? "游戏运行" : "游戏未开");
   $("no-game").hidden = !noGame;
-  if (noGame) $("no-game").innerHTML = `<b>手机上没找到 ${esc(st.game || "这个游戏")}</b><span>先在手机上装好游戏、自己登录一次，再回来开始；没装之前到点运行也会直接停下</span>`;
+  if (noGame) $("no-game").innerHTML = `<b>手机上没找到 ${esc(st.game || "这个游戏")}</b>`;
   $("c-dev").title = d.error || "";
   const reachable = d.connected || d.asleep;   // asleep = we turned the screen off after a run; starting wakes it
   renderHdrState(st, reachable);
@@ -1422,21 +1422,30 @@ function renderFault(f) {
 }
 // 导出故障包（用户 2026-12-10：截图不给用户看，直接压成 zip 导出）：当前的故障，或「逐轮记录」里出过故障的那一轮
 const exportMsg = new Map();   // 哪一轮导出过、存在哪（逐轮记录每隔几秒重画，重画后照旧显示）
+const exportIssue = new Map(); // 那一轮预填好的 GitHub Issue 地址（用户 2026-12-13：故障报告走 GitHub Issue，附上压缩包）
 function exportCtl(run, id, primary = false) {
-  const msg = exportMsg.get(run) || "";
+  const msg = exportMsg.get(run) || "", issue = exportIssue.get(run) || "";
   return `<button type="button" class="small${primary ? " primary" : ""}" data-export="${esc(run)}" data-out="${esc(id)}">报告日志</button>
     <span class="out" id="${esc(id)}" role="status">${esc(msg)}</span>
-    <span class="copy" ${msg ? "" : "hidden"}><button type="button" class="small" command="--copy" commandfor="${esc(id)}">复制位置</button><span class="tip" role="status"></span></span>`;
+    <span class="copy" ${msg ? "" : "hidden"}><button type="button" class="small" command="--copy" commandfor="${esc(id)}">复制位置</button><span class="tip" role="status"></span></span>
+    <button type="button" class="small primary" data-issue="${esc(run)}" ${issue ? "" : "hidden"}>去 GitHub 反馈</button>`;
 }
+document.addEventListener("click", e => {
+  const url = exportIssue.get(e.target.closest("[data-issue]")?.dataset.issue ?? "-");
+  if (!url) return;
+  if (hasAndroidUpdater()) androidBridge().openInBrowser(url);
+  else window.open(url, "_blank", "noopener");
+});
 document.addEventListener("click", async e => {
   const btn = e.target.closest("[data-export]");
   if (!btn) return;
-  const run = btn.dataset.export, out = $(btn.dataset.out), copyBox = out.nextElementSibling;
-  btn.disabled = true; out.textContent = "正在打包…"; copyBox.hidden = true;
+  const run = btn.dataset.export, out = $(btn.dataset.out), copyBox = out.nextElementSibling, issueBtn = copyBox.nextElementSibling;
+  btn.disabled = true; out.textContent = "正在打包…"; copyBox.hidden = true; issueBtn.hidden = true;
   try {
     const r = await (await fetchT("/api/fault/export", 60000, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ run }) })).json();
     if (!r.ok) throw new Error(r.error || "导出失败");
+    if (r.issue) { exportIssue.set(run, r.issue); issueBtn.hidden = false; }
     if (r.saved) { out.textContent = r.saved; copyBox.hidden = false; exportMsg.set(run, r.saved); }
     else out.innerHTML = `<a href="${esc(r.url)}" download>${esc(r.name)}</a>（点它下载）`;
   } catch (err) { out.textContent = "导出失败：" + err.message; }
@@ -2258,7 +2267,7 @@ function renderSched(st) {
   if (key === schedKey) return;
   schedKey = key;
   const manual = st.mode === "manual";
-  const pausedBar = st.paused ? `<div class="paused-bar"><b>全部定时已暂停</b><span>所有游戏到点都不会自动运行，重启后也一样</span><button type="button" class="small primary" data-unpause>恢复</button></div>` : "";
+  const pausedBar = st.paused ? `<div class="paused-bar"><b>全部定时已暂停</b><button type="button" class="small primary" data-unpause>恢复</button></div>` : "";
   const sw = `<article class="slot"><label class="opt-line timed-sw"><b>定时运行</b><input type="checkbox" class="switch" data-timed ${manual ? "" : "checked"} ${running ? "disabled" : ""}></label></article>`;
   const box = $("sched"), sc = $("v-sched"), top = sc.scrollTop;
   box.innerHTML = pausedBar + sw + (manual ? "" : timeCards(st, reachable));
@@ -2270,7 +2279,7 @@ function renderPause(st) {
   b.textContent = on ? "恢复定时" : "暂停全部";
 }
 async function setPaused(on) {
-  if (on && !confirm("暂停全部定时？\n所有游戏到点都不会自动运行（手机重启后也保持暂停），直到你再点「恢复定时」。正在跑的这一轮不受影响。")) return;
+  if (on && !confirm("暂停全部定时？")) return;
   const d = await post("/api/pause", { paused: on });
   if (d && lastState) { lastState.paused = d.paused; schedKey = ""; rerender(); toast(on ? "已暂停全部定时" : "已恢复定时"); }
   poll();

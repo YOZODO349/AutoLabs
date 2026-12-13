@@ -1,0 +1,58 @@
+name: 运行故障
+description: 面板上出了红框（某一步没完成）时用这个。先在面板点「报告日志」，再点「去 GitHub 反馈」，下面大部分会自动填好。
+title: "[故障] "
+labels: ["故障"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **最重要的一步：把故障包拖进最下面「故障包」一栏。** 文件在手机「下载/AutoLabs/」里，名字像 `AutoLabs-fault-20261213_111000.zip`，不用解压。
+        故障包里是这一轮的日志和出错前后的十几张游戏画面，Issue 是公开的；介意的话可以先解压删掉不想公开的图再压回去，但图越全越好修。
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 自动填写（App 版本 · 游戏包指纹）
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: 游戏
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 手机型号 / 系统
+  - type: input
+    id: where
+    attributes:
+      label: 出错的段 · 步
+  - type: input
+    id: reason
+    attributes:
+      label: 面板上红框里的原因
+  - type: input
+    id: run
+    attributes:
+      label: 哪一轮
+      description: 运行目录名，和故障包文件名里的时间一样
+  - type: textarea
+    id: log
+    attributes:
+      label: 最后几行日志
+      render: text
+  - type: textarea
+    id: zip
+    attributes:
+      label: 故障包
+      description: 把 zip 拖到这里（手机上点框下面的回形针 / 「Paste, drop, or click to add files」选文件）
+      placeholder: 拖入 AutoLabs-fault-*.zip
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: 补充（可不填）
+      description: 当时你在做什么、游戏里看到了什么、以前有没有出过

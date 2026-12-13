@@ -697,7 +697,7 @@ def frame_full():
     return Response(cv2.imencode(".png", img)[1].tobytes(), media_type="image/png")
 
 
-def fault_pack(folder: Path, out_dirs: list[Path]) -> tuple[Path, bool]:
+def fault_pack(folder: Path, out_dirs: list[Path], info: dict | None = None) -> tuple[Path, bool]:
     """Zip what someone needs to fix a failed step: fault_*.png/.json, run.log, result.json and the frames around it:
     each failed step's own frames (frames/NNN_<段>_<步>_start.jpg) with the 6 before them, plus the last 6 of the run
     (2026-12-10: the player never sees the pictures, so the zip is all the fixer gets; a step that failed early in a long
@@ -718,10 +718,78 @@ def fault_pack(folder: Path, out_dirs: list[Path]) -> tuple[Path, bool]:
                 for f in files:
                     if f.is_file():
                         z.write(f, f.relative_to(folder).as_posix())
+                if info:
+                    z.writestr("report.json", json.dumps(info, ensure_ascii=False, indent=2))
             return d / name, outside
         except OSError:
             continue
     raise OSError("没有地方能写故障包")
+
+
+FEEDBACK_REPO = "YOZODO349/AutoLabs"   # 故障报告提交到这个仓库的 Issues（用户 2026-12-13：GitHub Issue 附故障包）
+ISSUE_LOG_LINES = 15                   # 预填进 Issue 的日志行数（地址太长 GitHub 会拒，压缩包里有全部）
+
+
+def _getprop(key: str) -> str:
+    if not MOBILE:
+        return ""
+    try:
+        return subprocess.run(["getprop", key], capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _pack_hash(pack: str) -> str:
+    """游戏包的指纹：flow.yaml + tasks.py 的 sha256 前 10 位，修的人用它对出玩家装的是哪一版游戏包。"""
+    import hashlib
+    h = hashlib.sha256()
+    for n in ("flow.yaml", "tasks.py"):
+        try:
+            h.update((ROOT / "packs" / pack / n).read_bytes())
+        except OSError:
+            return ""
+    return h.hexdigest()[:10]
+
+
+def fault_report(folder: Path) -> dict:
+    """故障包里的 report.json，也是预填 Issue 的内容：版本、游戏、设备、出错的段和原因、最后几行日志。"""
+    def load(f: Path) -> dict:
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+    res = load(folder / "result.json")
+    faults = [load(f) for f in sorted(folder.glob("fault_*.json"))]
+    pack = str(res.get("pack") or "")
+    game = next((g["name"] for g in GAMES if g["id"] == pack), pack)
+    cur = updater_mod.current_version(ROOT)
+    model = " ".join(x for x in (_getprop("ro.product.manufacturer"), _getprop("ro.product.model")) if x)
+    android = _getprop("ro.build.version.release")
+    return {
+        "run": folder.name, "app_version": f"{cur['version_name']} ({cur['version_code']})",
+        "game": game, "pack": pack, "pack_hash": _pack_hash(pack) if pack else "",
+        "device": model, "android": android, "label": res.get("label", ""), "status": res.get("status", ""),
+        "faults": [{k: f.get(k, "") for k in ("segment", "step", "reason", "time")} for f in faults],
+        "recent_log": (faults[-1].get("recent_log") if faults else None) or [],
+    }
+
+
+def issue_url(report: dict) -> str:
+    """打开预填好的 GitHub Issue（表单 .github/ISSUE_TEMPLATE/fault.yml，字段 id 和这里的参数名一一对应）。"""
+    from urllib.parse import urlencode
+    f = (report.get("faults") or [{}])[-1]
+    where = " · ".join(x for x in (f.get("segment"), f.get("step")) if x)
+    env = " / ".join(x for x in (report.get("device"), report.get("android") and f"Android {report['android']}") if x)
+    q = {
+        "template": "fault.yml",
+        "title": f"[故障] {report.get('game', '')} {where}：{f.get('reason', '')}"[:120],
+        "version": f"{report.get('app_version', '')} · 游戏包 {report.get('pack_hash') or '-'}",
+        "game": report.get("game", ""), "device": env, "where": where, "reason": f.get("reason", ""),
+        "run": report.get("run", ""),
+        "log": "\n".join(str(x)[:160] for x in report.get("recent_log", [])[-ISSUE_LOG_LINES:]),
+    }
+    return f"https://github.com/{FEEDBACK_REPO}/issues/new?" + urlencode({k: v for k, v in q.items() if v})
 
 
 class FaultExportRequest(BaseModel):
@@ -781,13 +849,15 @@ def fault_export(req: FaultExportRequest | None = None):
         folder = Path((engine.fault or {}).get("folder") or "")
         if not engine.fault or not folder.is_dir():
             return JSONResponse({"ok": False, "error": "现在没有故障包"}, status_code=400)
+    report = fault_report(folder)
     try:
-        path, outside = fault_pack(folder, [Path("/sdcard/Download/AutoLabs")] if MOBILE else [])
+        path, outside = fault_pack(folder, [Path("/sdcard/Download/AutoLabs")] if MOBILE else [], report)
     except OSError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    issue = issue_url(report)
     if outside:
-        return {"ok": True, "name": path.name, "saved": f"已存到手机「下载/AutoLabs/{path.name}」"}
-    return {"ok": True, "name": path.name, "url": f"/runs/{folder.name}/{path.name}"}
+        return {"ok": True, "name": path.name, "saved": f"已存到手机「下载/AutoLabs/{path.name}」", "issue": issue}
+    return {"ok": True, "name": path.name, "url": f"/runs/{folder.name}/{path.name}", "issue": issue}
 
 
 @app.post("/api/start")
