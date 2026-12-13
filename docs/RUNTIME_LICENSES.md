@@ -10,7 +10,7 @@ Python 包，以及它们实际加载的 `.so`（按 `readelf` 的依赖闭包�
 - 协议一栏是该组件上游的主要协议，**以上游源码里的 LICENSE / COPYING 为准**。
 - 组合分发：AutoLabs 本体是 AGPL-3.0；运行环境里有 GPL-3.0-or-later / GPL-2.0-or-later 组件（FFmpeg 的 GPL 构建、
   x264、x265 等），依据 GPL-3.0 / AGPL-3.0 第 13 条可以一起分发，各组件仍适用各自的协议。
-- **对应源码**：上述构建脚本 + 上游源码即为对应源码；需要某个版本的完整源码包，请在主仓库提 issue 索取。
+- **对应源码**：在 [termux/termux-packages](https://github.com/termux/termux-packages) 的 `packages/<包名>/build.sh`（按下表版本号找对应提交），脚本里写有上游源码包的下载地址与 SHA-256。
 
 ## Python 解释器与包
 
