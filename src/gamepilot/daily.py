@@ -692,7 +692,7 @@ def _label_text(run: dict, schedule: list[dict]) -> str:
 
 
 def build_day(runs: list[dict], schedule: list[dict], segments: list[dict], reset_hour: int,
-              day: str, now: float, time_log: list[dict] | None = None) -> dict:
+              day: str, now: float, time_log: list[dict] | None = None, since: float | None = None) -> dict:
     """Everything the overview shows for one game day, each login at the time it had that day."""
     day_runs = [r for r in runs if game_day(r["started_at"], reset_hour) == day]
     schedule = [{**s, "time": time_on_day(s, time_log or [], day, reset_hour)} for s in schedule]
@@ -775,6 +775,9 @@ def build_day(runs: list[dict], schedule: list[dict], segments: list[dict], rese
             state = "idle"                         # 手动模式：今天还没点「一键做完」，不算漏跑
         elif day == today and slot_pos(s["time"], reset_hour) > now_pos:
             state = "upcoming"
+        elif since is not None and (day, slot_pos(s["time"], reset_hour)) < (game_day(since, reset_hour),
+                                                                           day_pos(since, reset_hour)):
+            state = "before"                       # 那时还没装（用户 2026-12-13：新装首页 7 天全红，像失败）
         else:
             state = "missed"
         out_slots.append({
@@ -799,13 +802,30 @@ def build_day(runs: list[dict], schedule: list[dict], segments: list[dict], rese
 
 
 def build_history(runs: list[dict], schedule: list[dict], segments: list[dict], reset_hour: int,
-                  now: float, days: int = 7, time_log: list[dict] | None = None) -> list[dict]:
+                  now: float, days: int = 7, time_log: list[dict] | None = None,
+                  since: float | None = None) -> list[dict]:
     """The last `days` game days, newest first, each login reduced to done/total."""
     today = datetime.strptime(game_day(now, reset_hour), "%Y-%m-%d")
     out = []
     for i in range(days):
         d = (today - timedelta(days=i)).strftime("%Y-%m-%d")
-        v = build_day(runs, schedule, segments, reset_hour, d, now, time_log)
+        v = build_day(runs, schedule, segments, reset_hour, d, now, time_log, since)
         out.append({"day": d, "done": v["done"], "total": v["total"], "runs": len(v["runs"]),
                     "slots": [{k: s[k] for k in ("id", "time", "state", "done", "total")} for s in v["slots"]]})
     return out
+
+
+def first_seen(root: Path, runs: list[dict], now: float) -> float:
+    """头一回装上的时刻（存 runs/first_seen.json）。没存过：有运行记录就取最早那一轮（老用户以前的漏跑照样算红），否则就是现在。"""
+    f = root / "runs" / "first_seen.json"
+    try:
+        return float(json.loads(f.read_text(encoding="utf-8"))["at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    at = min([r["started_at"] for r in runs if r.get("started_at")] + [now])
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"at": at}), encoding="utf-8")
+    except OSError:
+        pass
+    return at

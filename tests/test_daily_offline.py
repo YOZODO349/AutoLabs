@@ -227,3 +227,15 @@ def test_share_code_round_trip():
     for bad in ("", "hello", code[:-6], "AL1-!!!"):
         with pytest.raises(ValueError):
             daily.share_unpack(bad)
+
+
+def test_logins_before_the_first_install_are_not_missed(tmp_path):
+    now = ts("2026-11-29", "23:00")
+    installed = ts("2026-11-29", "12:00")
+    hist = daily.build_history([], SCHEDULE, SEGMENTS, 5, now, days=3, since=installed)
+    assert [[s["state"] for s in h["slots"]] for h in hist] == [["before", "missed"], ["before", "before"],
+                                                                ["before", "before"]]
+    assert daily.first_seen(tmp_path, [], installed) == installed                       # new install: now, kept
+    assert daily.first_seen(tmp_path, [], now) == installed
+    old = tmp_path / "old"
+    assert daily.first_seen(old, [run(ts("2026-11-20", "05:02"), "定时")], now) == ts("2026-11-20", "05:02")

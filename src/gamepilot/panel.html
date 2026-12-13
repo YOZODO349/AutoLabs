@@ -227,7 +227,7 @@ main { min-height: 0; display: grid; background: var(--sunk); }
   background: color-mix(in oklab, currentColor 12%, transparent); }
 .slot-frac { font-size: 12px; color: var(--muted); white-space: nowrap; text-align: right; }
 .slot .meter { margin: 0 14px 9px; height: 5px; }
-.st-ok { color: var(--ok); } .st-bad { color: var(--bad); } .st-todo { color: var(--muted); } .st-next { color: var(--accent); }
+.st-ok { color: var(--ok); } .st-bad { color: var(--bad); } .st-todo, .st-none { color: var(--muted); } .st-next { color: var(--accent); }
 .slot { --stripe: transparent; box-shadow: inset 4px 0 0 var(--stripe), var(--shadow); }
 .slot.ok { --stripe: var(--ok); } .slot.bad { --stripe: var(--bad); }
 .slot.bad { border-color: color-mix(in oklab, var(--bad) 40%, var(--line)); }
@@ -1715,10 +1715,10 @@ $("pwr-exit").onclick = async () => {
 
 // ---- 历史完成情况：每天几次登录、每次做哪些、各段做到哪 ----
 // 只有三种（用户 2026-12-11）：成功＝绿，失败＝红，未完成＝空；出错后补好的算成功，不再单独报告
-const TRI_TEXT = { ok: "成功", bad: "失败", todo: "未完成" };
-const LEGEND = Object.entries(TRI_TEXT);
+const TRI_TEXT = { ok: "成功", bad: "失败", todo: "未完成", none: "还没安装" };
+const LEGEND = Object.entries(TRI_TEXT).filter(([k]) => k !== "none");
 const segTri = st => ["done", "fixed"].includes(st) ? "ok" : ["failed", "stopped"].includes(st) ? "bad" : "todo";
-const slotTri = st => ["done", "fixed"].includes(st) ? "ok" : ["partial", "missed"].includes(st) ? "bad" : "todo";
+const slotTri = st => ["done", "fixed"].includes(st) ? "ok" : ["partial", "missed"].includes(st) ? "bad" : st === "before" ? "none" : "todo";
 let viewDay = "", dayKey = "", dayData = null, dayTimer = 0;
 let gameGen = 0, wantGame = "";   // gameGen: bumped on every game switch; wantGame: the game we switched to, until the backend reports it
 const openDetails = new Set();     // which segment rows the user unfolded, kept across refreshes

@@ -247,6 +247,8 @@ def app_version() -> str:
     global _ver_cache
     files = (ROOT / ".version", ROOT / ".apk_meta.json", ROOT / "pyproject.toml")
     sig = tuple(p.stat().st_mtime_ns if p.is_file() else 0 for p in files)
+    if sig[0]:                     # 同一时刻改写的两次，修改时间可能一样（测试里时过时不过），把内容也算进去
+        sig += (files[0].read_bytes()[:64],)
     if _ver_cache and _ver_cache[0] == sig:
         return _ver_cache[1]
     cur = updater_mod.current_version(ROOT)
@@ -296,10 +298,11 @@ def day_overview(day: str = ""):
                      ("status", "message", "started_at", "finished_at", "segments", "shots")}})
     args = (runs, planned(), engine.segments, engine.day_reset_hour)
     log = daily.load_times_log(game_id, ROOT)
-    out = daily.build_day(*args, day or engine._game_day(), now, log)
+    since = daily.first_seen(ROOT, runs, now)
+    out = daily.build_day(*args, day or engine._game_day(), now, log, since)
     for r in out["runs"]:          # 出过故障的那几轮，「逐轮记录」里能一键导出故障包
         r["fault"] = bool(r["dir"]) and next((ROOT / "runs" / r["dir"]).glob("fault_*.json"), None) is not None
-    return {**out, "history": daily.build_history(*args, now, time_log=log), "game": engine.game_title, "game_id": game_id}
+    return {**out, "history": daily.build_history(*args, now, time_log=log, since=since), "game": engine.game_title, "game_id": game_id}
 
 
 @app.get("/api/power")
