@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import ssl
 import threading
 import time
 import urllib.error
@@ -225,6 +226,29 @@ def parse_github_release(data: dict, abi: str = "arm64-v8a") -> dict:
     }
 
 
+# 手机上的 Python 是从 Termux 搬来的，不带根证书，HTTPS 一律 CERTIFICATE_VERIFY_FAILED（2026-12-13 平板全新安装实测）。
+# 找不到默认证书时读系统的根证书目录；系统里的文件名是旧式哈希，OpenSSL 3 按目录查不到，所以整包读进来。
+ANDROID_CA_DIRS = ("/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts")
+PEM_RE = re.compile(r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", re.S)
+_ctx: ssl.SSLContext | None = None
+
+
+def _ssl_context() -> ssl.SSLContext:
+    global _ctx
+    if _ctx is None:
+        ctx = ssl.create_default_context()
+        paths = ssl.get_default_verify_paths()
+        if not (paths.cafile and os.path.isfile(paths.cafile)) and not (paths.capath and os.path.isdir(paths.capath)):
+            for d in ANDROID_CA_DIRS:
+                if os.path.isdir(d):
+                    pems = [m for f in sorted(Path(d).iterdir()) for m in PEM_RE.findall(f.read_text("ascii", "ignore"))]
+                    if pems:
+                        ctx.load_verify_locations(cadata="\n".join(pems))
+                        break
+        _ctx = ctx
+    return _ctx
+
+
 def fetch_json(url: str, timeout_s: float, headers: dict[str, str] | None = None) -> dict:
     if not allowed_url(url):
         raise ValueError("只允许 HTTPS 更新地址")
@@ -232,7 +256,7 @@ def fetch_json(url: str, timeout_s: float, headers: dict[str, str] | None = None
     if headers:
         hdrs.update(headers)
     req = urllib.request.Request(url, headers=hdrs)
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+    with urllib.request.urlopen(req, timeout=timeout_s, context=_ssl_context()) as resp:
         return json.loads(resp.read(512 * 1024).decode("utf-8"))
 
 
