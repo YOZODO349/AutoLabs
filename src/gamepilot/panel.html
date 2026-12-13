@@ -290,6 +290,9 @@ ul.segl details[open] > summary::after { rotate: 90deg; }
 #probe-body .wait { color: var(--muted); }
 #share-dialog textarea { width: 100%; box-sizing: border-box; min-height: 120px; font: 12.5px/1.4 ui-monospace, monospace; padding: 8px; border-radius: 8px;
   border: 1px solid var(--line-strong); background: var(--sunk); color: var(--text); word-break: break-all; resize: vertical; margin-bottom: 12px; }
+#share-msg { margin: -4px 0 12px; padding: 8px 10px 8px 12px; border-radius: 8px; font-size: 13px; color: var(--text); }
+#share-msg.ok { background: color-mix(in oklab, var(--ok) 10%, var(--panel)); box-shadow: inset 3px 0 0 var(--ok); }
+#share-msg.bad { background: color-mix(in oklab, var(--bad) 8%, var(--panel)); box-shadow: inset 3px 0 0 var(--bad); }
 details.runs { font-size: 12.5px; }
 details.runs summary { cursor: pointer; color: var(--muted); }
 details.runs table { width: 100%; border-collapse: collapse; margin-top: 6px; }
@@ -946,6 +949,7 @@ dialog.sheet:not([open]) { display: none; }
 <dialog id="share-dialog" aria-labelledby="share-title">
   <h3 id="share-title"></h3>
   <textarea id="share-code" aria-labelledby="share-title" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+  <p id="share-msg" role="status" aria-live="polite" hidden></p>
   <div class="row"><button type="button" id="share-cancel">关闭</button><button type="button" class="primary" id="share-ok"></button></div>
 </dialog>
 <dialog id="probe-dialog" aria-labelledby="probe-title">
@@ -2494,35 +2498,52 @@ $("probe-go").onclick = async () => {
 };
 // ---- 配置码（用户 2026-12-12，学 MaaEnd 的导出 / 导入）：当前游戏的定时安排 + 任务勾选 + 选项压成一串字
 let shareMode = "";
+// 结果写在对话框里（用户 2026-12-14：导入成功失败都没反馈——toast 在首页，设置页看不到，弹窗开着时还被遮住）
+function shareMsg(kind, text) {
+  const m = $("share-msg");
+  m.className = kind; m.textContent = text; m.hidden = !text;
+}
 function shareOpen(mode, code = "") {
   shareMode = mode;
   const out = mode === "out", g = lastState?.game || "";
   $("share-title").textContent = out ? `导出 ${g} 的配置` : `导入 ${g} 的配置`;
   $("share-code").value = code; $("share-code").readOnly = out;
-  $("share-ok").textContent = out ? "复制" : "导入";
-  $("share-dialog").showModal();
+  $("share-ok").textContent = out ? "复制" : "导入"; $("share-ok").hidden = false; $("share-ok").disabled = false;
+  $("share-cancel").textContent = "关闭";
+  shareMsg("", "");
+  if (!$("share-dialog").open) $("share-dialog").showModal();
   if (out) $("share-code").select();
 }
 $("share-out").onclick = async () => {
-  try { const r = await fetchT("/api/share", 8000), d = await r.json(); if (r.ok) shareOpen("out", d.code); else toast(d.error || "导出失败"); }
-  catch { toast("后台已断开，请从桌面重新打开"); }
+  try { const r = await fetchT("/api/share", 8000), d = await r.json(); if (r.ok) shareOpen("out", d.code); else { shareOpen("out"); shareMsg("bad", d.error || "导出失败"); } }
+  catch { shareOpen("out"); shareMsg("bad", "后台已断开，请从桌面重新打开"); }
 };
-$("share-in").onclick = () => { if (running) return toast("正在运行，停下来再导入"); shareOpen("in"); };
+$("share-in").onclick = () => { shareOpen("in"); if (running) shareMsg("bad", "正在运行，停下来再导入"); };
 $("share-cancel").onclick = () => $("share-dialog").close();
+$("share-code").oninput = () => { if (shareMode === "in") shareMsg("", ""); };
 $("share-ok").onclick = async () => {
-  const box = $("share-code");
+  const box = $("share-code"), ok = $("share-ok");
   if (shareMode === "out") {
-    let ok = true;
-    try { await navigator.clipboard.writeText(box.value); } catch { box.select(); try { ok = document.execCommand("copy"); } catch { ok = false; } }
-    toast(ok ? "已复制" : "复制不了，请长按上面的文字手动复制");
+    let copied = true;
+    try { await navigator.clipboard.writeText(box.value); } catch { box.select(); try { copied = document.execCommand("copy"); } catch { copied = false; } }
+    shareMsg(copied ? "ok" : "bad", copied ? "已复制到剪贴板" : "复制不了，请长按上面的文字手动复制");
     return;
   }
-  if (!box.value.trim()) return toast("先粘贴配置码");
-  const d = await post("/api/share", { code: box.value });
-  if (!d) return;
+  if (running) return shareMsg("bad", "正在运行，停下来再导入");
+  if (!box.value.trim()) return shareMsg("bad", "先粘贴配置码");
+  ok.disabled = true; shareMsg("", "");
+  let r, d;
+  try {
+    r = await fetchT("/api/share", 15000, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: box.value }) });
+    d = await r.json().catch(() => ({}));
+  } catch { ok.disabled = false; return shareMsg("bad", "导入失败：后台已断开，请从桌面重新打开"); }
+  ok.disabled = false;
+  if (!r.ok) return shareMsg("bad", `导入失败：${d.error || `请求失败（${r.status}）`}`);
   if (lastState) Object.assign(lastState, { schedule: d.schedule, plan: d.plan, timed: d.timed, mode: d.mode, items_off: d.items_off });
   lastOptions = d.options; dayKey = ""; planKey = ""; schedKey = "";
-  $("share-dialog").close(); rerender(); toast("已导入"); poll();
+  rerender(); poll();
+  ok.hidden = true; $("share-cancel").textContent = "完成";
+  shareMsg("ok", `导入成功：${lastState?.game ? lastState.game + " 的" : "这个游戏的"}定时安排、任务勾选和选项已换成配置码里的`);
 };
 // ---- 实时画面小窗（用户 2026-12-11：学 MaaEnd，设置里开关，默认关；只在首页、页面在前台、正在运行时才取画面）----
 const PV = { on: false, w: 854, fps: 2 };
