@@ -8,8 +8,9 @@
 
 官方游戏包从哪查（config/update.yaml）：
   pack_manifest_url   可选，一份 JSON：{"packs": [{id, name, package, color, version, min_app, url, sha256, size}]}
-  pack_repos          GitHub 仓库列表，每个查 releases/latest：tag＝版本号，附件里的 zip＝游戏包，
-                      正文里写 pack_id / name / package / color / min_app 和带文件名的 SHA-256（tools/make_pack_release.py 生成）
+  pack_repos          GitHub 仓库列表，每个查最新一次发布：先取附件 pack.json（清单里的一条，releases/latest/download/pack.json），
+                      取不到再问接口 releases/latest：tag＝版本号，附件里的 zip＝游戏包，
+                      正文里写 pack_id / name / package / color / min_app 和带文件名的 SHA-256（都由 tools/make_pack_release.py 生成）
 游戏包是以引擎身份运行的代码：只认配置里写的仓库、只走 HTTPS、SHA-256 对不上不装，包里的安装包名、版本号要和发布的一致。
 """
 from __future__ import annotations
@@ -130,6 +131,14 @@ def parse_release(data: dict, repo: str) -> dict:
     return _entry({"id": fields.get("pack_id"), "name": fields.get("name"), "package": fields.get("package"), "color": fields.get("color"),
                    "min_app": fields.get("min_app"), "version": str(data.get("tag_name") or ""), "url": url, "sha256": sha,
                    "size": asset.get("size")})
+
+
+def parse_asset(data: dict, repo: str) -> dict:
+    """发布附件里的 pack.json：和清单里的一条一样，下载地址必须在这个仓库的发布里。"""
+    e = _entry(data if isinstance(data, dict) else {})
+    if not e["url"].startswith(f"https://github.com/{repo}/releases/download/"):
+        raise ValueError("下载地址不在这个仓库的发布里")
+    return e
 
 
 def download(url: str, dst: Path, timeout_s: float = 30.0) -> None:
@@ -303,10 +312,13 @@ class PackManager:
                     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
                         errors.append(f"{repo}：仓库名格式不对")
                         continue
-                    try:
-                        raw = self.fetcher(f"https://api.github.com/repos/{repo}/releases/latest", cfg["timeout_s"],
-                                           {"Accept": "application/vnd.github+json"})
-                        got.append(parse_release(raw, repo))
+                    try:        # 先取发布附件里的 pack.json（不占 GitHub 接口每小时 60 次的额度，共用出口的网络常被限），不行再问接口
+                        try:
+                            got.append(parse_asset(self.fetcher(f"https://github.com/{repo}/releases/latest/download/pack.json", cfg["timeout_s"], None), repo))
+                        except Exception:
+                            raw = self.fetcher(f"https://api.github.com/repos/{repo}/releases/latest", cfg["timeout_s"],
+                                               {"Accept": "application/vnd.github+json"})
+                            got.append(parse_release(raw, repo))
                     except Exception as e:
                         errors.append(f"{repo.split('/')[-1]}：{updater.UpdateManager._short_err(e)}")
                 if got or not errors:

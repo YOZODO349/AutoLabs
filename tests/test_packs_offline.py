@@ -82,7 +82,7 @@ def test_update_is_found_by_android_package_and_installed_under_the_local_id(tmp
     m = manager(tmp_path, release("1.0.2", blob), blob)
     assert m.listing()["packs"][0]["action"] == "" and m.updates() == 0               # 没查过：不发请求、没有更新
     m.check(force=True)
-    assert m.asked == [f"https://api.github.com/repos/{REPO}/releases/latest"]
+    assert m.asked == [f"https://github.com/{REPO}/releases/latest/download/pack.json", f"https://api.github.com/repos/{REPO}/releases/latest"]
     row, = m.listing()["packs"]
     assert (row["id"], row["remote_id"], row["installed"], row["latest"], row["action"]) == ("g", "g_public", "1.0.1", "1.0.2", "update")
     assert m.updates() == 1
@@ -170,6 +170,19 @@ def test_only_release_assets_of_the_configured_repo_are_taken(tmp_path):
     m = manager(tmp_path, {"tag_name": "v1", "assets": []}, blob)                      # 查不到：记成出错
     m.check(force=True)
     assert m.listing()["status"] == "error" and m.listing()["packs"] == []
+
+
+def test_pack_json_asset_is_asked_before_the_rate_limited_api(tmp_path):
+    """GitHub 接口不登录每小时只给 60 次、按出口地址算（2026-12-14 本机就撞上了 403）：先取发布附件里的 pack.json。"""
+    make_pack(tmp_path / "packs" / "g", "1.0.1")
+    blob = zip_bytes(make_pack(tmp_path / "src_new", "1.0.2"))
+    entry = {"id": "g_public", "name": "Game G", "package": "com.game.g", "version": "1.0.2", "sha256": hashlib.sha256(blob).hexdigest(),
+             "url": f"https://github.com/{REPO}/releases/download/v1.0.2/g.zip", "size": len(blob)}
+    m = manager(tmp_path, entry, blob)
+    m.check(force=True)
+    assert m.asked == [f"https://github.com/{REPO}/releases/latest/download/pack.json"] and m.updates() == 1
+    with pytest.raises(ValueError):                                                   # 附件里写的下载地址也只能在这个仓库的发布里
+        packs.parse_asset({**entry, "url": "https://github.com/someone/else/releases/download/v1.0.2/g.zip"}, REPO)
 
 
 def test_manifest_source_is_asked_first(tmp_path):
