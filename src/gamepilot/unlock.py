@@ -5,7 +5,9 @@
   2. `wm dismiss-keyguard`：没设密码的锁屏到这就开了；设了密码的会弹出输密码那一页。
   3. 还锁着、面板里存了数字 PIN：等输入页稳定，一条 `input keyevent` 把数字按进去；还锁着再补一个回车（有的系统输完自动提交，
      回车就不能先按，免得落到前台应用上）。按之前、回车之前都先看锁屏还在不在（人脸可能已经把它解开了）。
-  4. 失败即停：PIN 被拒后这一轮不再试；连着 MAX_REJECTS 次被拒就停用这个 PIN（系统连错 5 次会锁定），玩家重新保存 PIN
+  4. 屏幕亮了又被关掉（2026-12-14 实测：手机扣着放，距离传感器读数 0，HyperOS 防误触模式「proximity sensor too close」
+     立刻熄屏，数字按到熄着的屏幕上）：报「被扣着或挡住了」，不算 PIN 被拒。
+  5. 失败即停：PIN 被拒后这一轮不再试；连着 MAX_REJECTS 次被拒就停用这个 PIN（系统连错 5 次会锁定），玩家重新保存 PIN
      或自测通过才恢复。
 
 PIN 存 `config/unlock.json`（只有 shell 能读；不进仓库、不进日志、接口不回传；按键那条命令也不写日志）。
@@ -30,6 +32,7 @@ PIN_SETTLE_S = 1.0          # 输密码那一页弹出来到能收按键
 PIN_TIMEOUT_S = 1.5         # 按完数字等自动提交
 ENTER_TIMEOUT_S = 5.0       # 补回车之后等锁屏消失
 LOCK_TIMEOUT_S = 8.0        # 自测：熄屏后等锁屏出现（系统可能设了「熄屏几秒后才上锁」）
+COVER_CHECK_S = 0.6         # 亮屏后再看一眼还亮不亮：距离传感器挡着时，小米防误触约 0.25 秒就把屏幕关回去
 
 _STATE = "dumpsys power | grep -m1 mWakefulness=; dumpsys window | grep -m1 isKeyguardShowing="
 
@@ -37,6 +40,7 @@ MESSAGES = {
     "ok": "唤醒并解锁成功",
     "no_keyguard": "没有锁屏，不用解锁",
     "wake_failed": "屏幕点不亮",
+    "covered": "手机被扣着或挡住了：屏幕刚亮就被系统的防误触模式关掉。把手机屏幕朝上放，或在系统设置里关掉防误触模式",
     "pin_needed": "手机设了锁屏密码，程序划不开：在「定时」页的「唤醒解锁」里填上数字 PIN",
     "rejected": "解锁失败，已停止重试以免手机被锁定。检查 PIN 对不对；开了指纹解锁时，按键可能被系统拦下",
     "blocked": f"PIN 连着 {MAX_REJECTS} 次没解开，已停用。在「定时」页重新保存 PIN 或自测通过后恢复",
@@ -125,7 +129,10 @@ def unlock(shell: Shell, root: Path = ROOT, sleep: Callable[[float], None] = tim
         shell("input keyevent KEYCODE_WAKEUP")
         if not _wait(lambda: _state(shell)[0], WAKE_TIMEOUT_S, sleep):
             return Result("wake_failed", woke)
-        locked = _state(shell)[1]
+        sleep(COVER_CHECK_S)
+        awake, locked = _state(shell)
+        if not awake:
+            return Result("covered", woke)
     if not locked:
         return Result("no_keyguard", woke)
     gone = lambda: not _state(shell)[1]
@@ -139,13 +146,19 @@ def unlock(shell: Shell, root: Path = ROOT, sleep: Callable[[float], None] = tim
     if int(data.get("rejected", 0)) >= MAX_REJECTS:
         return Result("blocked", woke)
     sleep(PIN_SETTLE_S)
+    if not _state(shell)[0]:
+        return Result("covered", woke)
     ok = gone()                                     # 人脸 / 信任设备可能在等的时候先解开了：再按数字就落进前台应用
     if not ok:
         shell("input keyevent " + " ".join(str(7 + int(c)) for c in pin))      # KEYCODE_0 = 7
         ok = _wait(gone, PIN_TIMEOUT_S, sleep)
+    if not ok and not _state(shell)[0]:                # 按的时候屏幕被关了：数字没进锁屏，不算被拒
+        return Result("covered", woke)
     if not ok:
         shell("input keyevent KEYCODE_ENTER")
         ok = _wait(gone, ENTER_TIMEOUT_S, sleep)
+    if not ok and not _state(shell)[0]:
+        return Result("covered", woke)
     if ok:
         if data.get("rejected"):
             _save(root, {"pin": pin})

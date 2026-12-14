@@ -831,6 +831,7 @@ button.srow::after { content: "›"; color: var(--faint); font-size: 18px; line-
 .unlock .pinrow input { flex: 1 1 120px; min-width: 0; font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); }
 .unlock .res { padding: 0 14px 12px; font-size: 12.5px; color: var(--muted); }
 .unlock .res.bad { color: var(--bad); }
+.unlock .tip { padding: 0 14px 12px; font-size: 12.5px; color: var(--warn); }
 .env .srow button { color: var(--accent); border-color: transparent; background: none; font-weight: 600; padding: 4px 8px; }
 .paused-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px 10px 14px; border-radius: 10px; font-size: 13px;
   background: color-mix(in oklab, var(--warn) 8%, var(--panel)); border: 1px solid color-mix(in oklab, var(--warn) 35%, var(--line)); box-shadow: inset 3px 0 0 var(--warn); }
@@ -2350,6 +2351,7 @@ function renderUnlock() {
   const t = u.test, state = u.blocked ? "PIN 已停用" : u.has_pin ? "已保存 PIN" : "没有填 PIN";
   box.innerHTML = `<section class="group env unlock"><h3>唤醒解锁</h3>
     <div class="srow full"><span class="t"><b>${state}</b><small>定时到点时手机锁着，程序会亮屏、划开锁屏；设了锁屏密码就按这里的数字 PIN 解开。只支持纯数字 PIN，图案、指纹、人脸不支持。解不开就停，不会反复试。</small></span></div>
+    <div class="tip">开着系统的防误触模式时，手机不要屏幕朝下扣着放：顶部的距离传感器被挡住，屏幕一亮就会被系统关掉，解不开锁。</div>
     <div class="pinrow"><input type="password" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="${u.has_pin ? "重新填写 PIN" : "锁屏的数字 PIN"}" aria-label="锁屏的数字 PIN">
       <button type="button" data-unlock="save">保存</button>${u.has_pin ? `<button type="button" data-unlock="clear">清除</button>` : ""}
       <button type="button" data-unlock="test" title="先锁屏熄屏，再自动解一次">自测</button></div>
