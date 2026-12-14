@@ -23,6 +23,7 @@ import yaml
 
 from . import daily
 from . import deadlines
+from . import packs
 from . import power as power_mod
 from . import vision
 from .device.adb import Device, DeviceError, DeviceLocked
@@ -91,7 +92,7 @@ class Engine:
     DIM = 0.75                 # a match darker than this is behind an overlay: do not tap
 
     def __init__(self, pack: str, device_config: str | Path = ROOT / "config" / "device.yaml"):
-        self.pack_dir = ROOT / "packs" / pack
+        self.pack_dir = packs.pack_dir(pack)
         self.dev = Device.from_config(device_config)
         self.stream: ScreenStream | None = None
         self.lock = threading.RLock()          # guards state shown to the UI

@@ -225,7 +225,7 @@ def load_keep_days(root: Path) -> int:
 
 def save_keep_days(root: Path, days: int) -> int:
     if days not in KEEP_CHOICES:
-        raise ValueError("保存天数只能是 " + " / ".join(str(d) for d in KEEP_CHOICES) + "（0＝一直留着）")
+        raise ValueError("保存天数只能是 " + " / ".join(str(d) for d in KEEP_CHOICES) + "（0＝一直保留）")
     f = keep_file(root)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps({"days": days}), encoding="utf-8", newline="\n")

@@ -5,6 +5,8 @@ runs/
 # per-device and per-player settings
 config/device.yaml
 config/*.json
+# game packs downloaded in the app
+packs_dl/
 # release signing
 keystore.properties
 *.jks

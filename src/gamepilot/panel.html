@@ -283,6 +283,19 @@ ul.segl details[open] > summary::after { rotate: 90deg; }
 #share-dialog { width: min(520px, calc(100vw - 24px)); }
 #probe-dialog { width: min(520px, calc(100vw - 24px)); }
 #probe-body { margin: 6px 0 14px; font-size: 13.5px; }
+/* ---------- 游戏包（应用内下载 / 更新）---------- */
+#packs-dialog { width: 480px; }
+#packs-body { display: grid; gap: 8px; max-height: min(56vh, 460px); overflow-y: auto; overscroll-behavior: contain; margin: 10px 0 14px; }
+#packs-body .wait { margin: 0; }
+.pk { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid var(--g, var(--line-strong)); border-radius: 12px; background: var(--sunk); }
+.pk .gicon, .pk .gdot { flex: none; }
+.pk .pk-t { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
+.pk .pk-t b { font-size: 14px; overflow-wrap: anywhere; }
+.pk .pk-t small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pk .pk-s { flex: none; font-size: 12.5px; color: var(--muted); }
+#packs-dialog .row .pk-spacer { margin-right: auto; }
+#packs-open.has-new .t::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+#game-menu .gm-code:not(:disabled) { color: var(--text); }
 #probe-body .pi { display: flex; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 #probe-body .pi b { flex: none; width: 1.2em; color: var(--ok, #2a8f5a); }
 #probe-body .pi.bad b { color: var(--bad); }
@@ -290,14 +303,9 @@ ul.segl details[open] > summary::after { rotate: 90deg; }
 #probe-body .wait { color: var(--muted); }
 #share-dialog textarea { width: 100%; box-sizing: border-box; min-height: 120px; font: 12.5px/1.4 ui-monospace, monospace; padding: 8px; border-radius: 8px;
   border: 1px solid var(--line-strong); background: var(--sunk); color: var(--text); word-break: break-all; resize: vertical; margin-bottom: 12px; }
-#share-msg { margin: -4px 0 12px; padding: 8px 10px 8px 12px; border-radius: 8px; font-size: 13px; color: var(--text); }
-#share-msg.ok { background: color-mix(in oklab, var(--ok) 10%, var(--panel)); box-shadow: inset 3px 0 0 var(--ok); }
-#share-msg.bad { background: color-mix(in oklab, var(--bad) 8%, var(--panel)); box-shadow: inset 3px 0 0 var(--bad); }
-details.runs { font-size: 12.5px; }
-details.runs summary { cursor: pointer; color: var(--muted); }
-details.runs table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-details.runs td { padding: 5px 6px; border-top: 1px solid var(--line); vertical-align: top; }
-details.runs td:first-child { white-space: nowrap; }
+#share-msg, #packs-msg { margin: -4px 0 12px; padding: 8px 10px 8px 12px; border-radius: 8px; font-size: 13px; color: var(--text); }
+#share-msg.ok, #packs-msg.ok { background: color-mix(in oklab, var(--ok) 10%, var(--panel)); box-shadow: inset 3px 0 0 var(--ok); }
+#share-msg.bad, #packs-msg.bad { background: color-mix(in oklab, var(--bad) 8%, var(--panel)); box-shadow: inset 3px 0 0 var(--bad); }
 .today-empty { color: var(--muted); font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { ul.segl summary::after { transition: none; } }
 .flow-head { padding: 12px 16px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
@@ -953,6 +961,12 @@ dialog.sheet:not([open]) { display: none; }
   <p id="share-msg" role="status" aria-live="polite" hidden></p>
   <div class="row"><button type="button" id="share-cancel">关闭</button><button type="button" class="primary" id="share-ok"></button></div>
 </dialog>
+<dialog id="packs-dialog" aria-labelledby="packs-title">
+  <h3 id="packs-title">游戏包</h3>
+  <div id="packs-body"></div>
+  <p id="packs-msg" role="status" aria-live="polite" hidden></p>
+  <div class="row"><button type="button" id="packs-check" class="small">检查更新</button><span class="pk-spacer"></span><button type="button" id="packs-close">关闭</button></div>
+</dialog>
 <dialog id="probe-dialog" aria-labelledby="probe-title">
   <h3 id="probe-title">连接诊断</h3>
   <div id="probe-body"></div>
@@ -1045,7 +1059,7 @@ dialog.sheet:not([open]) { display: none; }
   <div class="sheet-foot" id="sheet-foot"></div>
 </dialog>
 <main>
-  <section id="v-home" class="view" aria-label="首页">
+  <section id="v-home" class="view" aria-label="概览">
     <div class="col">
       <div id="upd-bar" hidden role="status"></div>
       <div id="no-game" class="paused-bar" hidden role="status"></div>
@@ -1100,7 +1114,7 @@ dialog.sheet:not([open]) { display: none; }
             <span class="seg" id="scheme-seg" role="group" aria-label="主题"><button type="button" data-scheme="">跟随系统</button><button type="button" data-scheme="light">浅色</button><button type="button" data-scheme="dark">深色</button></span></div>
         </section>
         <section class="group" aria-labelledby="sg-pv"><h3 id="sg-pv">实时画面</h3>
-          <label class="srow"><span class="t">首页显示实时画面</span>
+          <label class="srow"><span class="t">概览页显示实时画面</span>
             <input type="checkbox" class="switch" id="pv-on"></label>
           <div class="srow"><span class="t">清晰度</span>
             <span class="seg" id="pv-w" role="group" aria-label="清晰度"><button type="button" data-v="640">低</button><button type="button" data-v="854">中</button><button type="button" data-v="1280">高</button></span></div>
@@ -1118,6 +1132,7 @@ dialog.sheet:not([open]) { display: none; }
         <section class="group" aria-labelledby="sg-upd"><h3 id="sg-upd">更新</h3>
           <div class="srow"><span class="t">当前版本</span><span class="v" id="set-ver">—</span></div>
           <button type="button" class="srow" id="upd-open"><span class="t"><span>检查更新</span><small id="upd-sub" hidden></small></span></button>
+          <button type="button" class="srow" id="packs-open"><span class="t">游戏包</span></button>
           <button type="button" class="srow" id="notes-open"><span class="t">更新公告</span></button>
         </section>
         <section class="group" aria-labelledby="sg-share"><h3 id="sg-share">配置</h3>
@@ -1139,7 +1154,7 @@ dialog.sheet:not([open]) { display: none; }
   </section>
 </main>
 <nav id="nav" aria-label="页面">
-  <button type="button" data-view="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5V20h-5.5v-5.5h-5V20H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>首页</span></button>
+  <button type="button" data-view="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5V20h-5.5v-5.5h-5V20H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>概览</span></button>
   <button type="button" data-view="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5l1.8 1.8L9 5M4 13.5l1.8 1.8L9 12M12 7h8M12 14h8M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>任务</span></button>
   <button type="button" data-view="sched"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>定时</span></button>
   <button type="button" data-view="set"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>设置</span><i class="badge" id="nav-badge" hidden></i></button>
@@ -1355,7 +1370,7 @@ function render(st) {
   lastState = st;
   running = st.status === "running";
   document.documentElement.classList.toggle("is-running", running);
-  renderGames(st.games || [], st.game_id || "");
+  renderGames(st.games || [], st.game_id || "", st.pack_updates || 0);
   renderClock(st);
   lastSpec = st.options_spec || []; lastOptions = st.options || {};
   $("opt-open").disabled = running;
@@ -1448,12 +1463,33 @@ function renderFault(f) {
 // 导出故障包（用户 2026-12-10：截图不给用户看，直接压成 zip 导出）：当前的故障，或「逐轮记录」里出过故障的那一轮
 const exportMsg = new Map();   // 哪一轮导出过、存在哪（逐轮记录每隔几秒重画，重画后照旧显示）
 const exportIssue = new Map(); // 那一轮预填好的 GitHub Issue 地址（用户 2026-12-13：故障报告走 GitHub Issue，附上压缩包）
+const exportFile = new Map();  // 那一轮的 zip 从哪取（用户 2026-12-14：玩家找不到「下载/AutoLabs/」，一键发到微信 / QQ）
+// 发故障包：手机 App 交给系统分享面板（新 App 才有 shareFile）；浏览器里能分享文件的用 Web Share
+const appShare = () => typeof androidBridge()?.shareFile === "function";
+const webShare = () => { try { return !!navigator.canShare?.({ files: [new File([""], "a.zip", { type: "application/zip" })] }); } catch { return false; } };
+const canShareFault = () => appShare() || webShare();
 function exportCtl(run, id, primary = false) {
-  const msg = exportMsg.get(run) || "", issue = exportIssue.get(run) || "";
+  const msg = exportMsg.get(run) || "", issue = exportIssue.get(run) || "", file = exportFile.get(run), share = canShareFault();
   return `<button type="button" class="small${primary ? " primary" : ""}" data-export="${esc(run)}" data-out="${esc(id)}">报告日志</button>
     <span class="out" id="${esc(id)}" role="status">${esc(msg)}</span>
     <span class="copy" ${msg ? "" : "hidden"}><button type="button" class="small" command="--copy" commandfor="${esc(id)}">复制位置</button><span class="tip" role="status"></span></span>
-    <button type="button" class="small primary" data-issue="${esc(run)}" ${issue ? "" : "hidden"}>去 GitHub 反馈</button>`;
+    <button type="button" class="small primary" data-share="${esc(run)}" data-out="${esc(id)}" ${file && share ? "" : "hidden"}>发到微信 / QQ</button>
+    <button type="button" class="small${share ? "" : " primary"}" data-issue="${esc(run)}" ${issue ? "" : "hidden"}>去 GitHub 反馈</button>`;
+}
+async function shareFault(run, out) {
+  const f = exportFile.get(run);
+  if (!f) return;
+  try {
+    if (appShare()) {
+      const err = androidBridge().shareFile(f.file, f.name);
+      if (err) throw new Error(err);
+      return;
+    }
+    const blob = await (await fetchT(f.file, 60000)).blob();
+    await navigator.share({ files: [new File([blob], f.name, { type: "application/zip" })], title: f.name });
+  } catch (err) {
+    if (err?.name !== "AbortError") out.textContent = "发送失败：" + err.message;
+  }
 }
 document.addEventListener("click", e => {
   const url = exportIssue.get(e.target.closest("[data-issue]")?.dataset.issue ?? "-");
@@ -1461,11 +1497,16 @@ document.addEventListener("click", e => {
   if (hasAndroidUpdater()) androidBridge().openInBrowser(url);
   else window.open(url, "_blank", "noopener");
 });
+document.addEventListener("click", e => {
+  const btn = e.target.closest("[data-share]");
+  if (btn) shareFault(btn.dataset.share, $(btn.dataset.out));
+});
 document.addEventListener("click", async e => {
   const btn = e.target.closest("[data-export]");
   if (!btn) return;
-  const run = btn.dataset.export, out = $(btn.dataset.out), copyBox = out.nextElementSibling, issueBtn = copyBox.nextElementSibling;
-  btn.disabled = true; out.textContent = "正在打包…"; copyBox.hidden = true; issueBtn.hidden = true;
+  const run = btn.dataset.export, box = btn.parentElement, out = $(btn.dataset.out), copyBox = out.nextElementSibling;
+  const shareBtn = box.querySelector("[data-share]"), issueBtn = box.querySelector("[data-issue]");
+  btn.disabled = true; out.textContent = "正在打包…"; copyBox.hidden = true; shareBtn.hidden = true; issueBtn.hidden = true;
   try {
     const r = await (await fetchT("/api/fault/export", 60000, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ run }) })).json();
@@ -1473,6 +1514,10 @@ document.addEventListener("click", async e => {
     if (r.issue) { exportIssue.set(run, r.issue); issueBtn.hidden = false; }
     if (r.saved) { out.textContent = r.saved; copyBox.hidden = false; exportMsg.set(run, r.saved); }
     else out.innerHTML = `<a href="${esc(r.url)}" download>${esc(r.name)}</a>（点它下载）`;
+    if (r.file && canShareFault()) {
+      exportFile.set(run, { file: r.file, name: r.name }); shareBtn.hidden = false;
+      if (appShare()) shareFault(run, out);   // 手机上一点就直接弹出分享面板，选微信 / QQ 发出去
+    }
   } catch (err) { out.textContent = "导出失败：" + err.message; }
   btn.disabled = false;
 });
@@ -1512,8 +1557,9 @@ function gameIcon(g) {
   return g?.cart?.icon ? `<img class="gicon" src="/api/art/${encodeURIComponent(g.id)}/${esc(g.cart.icon)}" alt="">` : '<i class="gdot"></i>';
 }
 const CHECK = '<svg class="ck" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-function renderGames(games, id) {
-  const key = id + JSON.stringify(games) + running;
+function renderGames(games, id, updates = 0) {
+  $("packs-open").classList.toggle("has-new", updates > 0);
+  const key = id + JSON.stringify(games) + running + updates;
   if (key === gamesKey) return;
   gamesKey = key;
   const g = games.find(x => x.id === id);
@@ -1527,7 +1573,7 @@ function renderGames(games, id) {
     return `<button type="button" class="gm-item" data-game="${esc(x.id)}" aria-current="${x.id === id}" style="--g:${esc(x.cart?.color || "")}">
       ${gameIcon(x)}<b>${esc(x.name)}</b><small>${esc(meta)}</small>${CHECK}</button>`;
   }).join("") + `<div class="gm-sep" role="separator"></div>
-    <button type="button" class="gm-item gm-code" disabled>＋ 安装游戏<span>即将开放</span></button>`;
+    <button type="button" class="gm-item gm-code" data-packs>＋ 安装游戏${updates > 0 ? "<span>有更新</span>" : ""}</button>`;
 }
 let menuByKey = false;
 // 旧 WebView 的降级（2026-12-09）：command / commandfor 要 Chromium 135，popover 要 114，position-area 要 129。
@@ -1579,6 +1625,7 @@ $("game-list").addEventListener("keydown", e => {    // arrow keys where focusgr
 });
 $("game-list").addEventListener("pointerover", e => e.target.closest("button:not(:disabled)")?.focus({ focusVisible: false }));
 $("game-list").addEventListener("click", async e => {
+  if (e.target.closest("[data-packs]")) { menuClose(); packsOpen(); return; }
   const id = e.target.closest("[data-game]")?.dataset.game;
   if (!id) return;
   $("game-menu").hidePopover();
@@ -1852,11 +1899,6 @@ function renderDay(d) {
     html += `<article class="slot"><div class="slot-head"><div class="slot-time">其他</div>
       <span class="slot-name">手动</span></div>
       <ul class="segl">${d.extra.map(x => segRow("extra", x)).join("")}</ul></article>`;
-  if (d.runs.length)
-    html += `<details class="runs" data-key="runs" ${openDetails.has("runs") ? "open" : ""}><summary>逐轮记录 · ${d.runs.length} 轮</summary>
-      <table>${d.runs.map(r => `<tr><td>${esc(r.at)}</td><td>${esc(r.label)}</td>
-        <td><span class="k-${r.status === "done" ? "ok" : r.status === "running" ? "todo" : "bad"}">${esc(r.status === "running" ? TRI_TEXT.todo : r.message || r.status)}</span>
-        · ${r.minutes} 分钟<br><small style="color:var(--muted)">${r.segments.map(x => esc(x.name) + (x.status === "done" ? "" : `（${TRI_TEXT[segTri(x.status)]}）`)).join("、")}</small>${r.fault ? `<div class="fx">${exportCtl(r.dir, "fx-" + r.dir)}</div>` : ""}</td></tr>`).join("")}</table></details>`;
   const box = $("today"), sc = $("v-home"), top = sc.scrollTop;
   box.innerHTML = html;
   sc.scrollTop = top;
@@ -2594,8 +2636,8 @@ function renderKeep() {
   if (!k) { box.innerHTML = ""; return; }
   const dayName = d ? (d.is_today ? "今天" : d.day.slice(5)) : "";
   box.innerHTML = `<div class="keep-card">
-    <div class="keep-row"><small>${k.runs ? `留着 ${k.runs} 轮 · ${mb(k.bytes)} · 最早 ${esc(k.oldest.slice(5))}` : "还没有记录"}</small>
-      <select id="keep-days" aria-label="历史记录最多保存几天">${k.choices.map(n => `<option value="${n}" ${n === k.days ? "selected" : ""}>${n ? `最多留 ${n} 天` : "一直留着"}</option>`).join("")}</select></div>
+    <div class="keep-row"><small>${k.runs ? `保留 ${k.runs} 轮 · ${mb(k.bytes)} · 最早 ${esc(k.oldest.slice(5))}` : "还没有记录"}</small>
+      <select id="keep-days" aria-label="历史记录最多保存几天">${k.choices.map(n => `<option value="${n}" ${n === k.days ? "selected" : ""}>${n ? `保留 ${n} 天` : "一直保留"}</option>`).join("")}</select></div>
     <div class="keep-row keep-del">
       <button type="button" class="small" data-keep-del="day" ${d?.runs.length ? "" : "disabled"}>删除${esc(dayName)}的记录</button>
       <button type="button" class="small" data-keep-del="all" ${k.runs ? "" : "disabled"}>删除 ${esc(lastState?.game || "这个游戏")} 全部记录</button></div>
@@ -2613,8 +2655,8 @@ async function keepDone(d, what) {
 $("keep-box").addEventListener("change", async e => {
   if (e.target.id !== "keep-days") return;
   const n = +e.target.value;
-  if (n && !confirm(`历史记录最多留 ${n} 天？\n超过 ${n} 天的运行记录（日志、截图、故障包、道具及代币变化）现在就会删掉，以后也每天自动删，删了找不回来。两个游戏都算。`)) { renderKeep(); return; }
-  keepDone(await post("/api/history/keep", { days: n }), n ? `最多留 ${n} 天` : "一直留着");
+  if (n && !confirm(`历史记录保留 ${n} 天？\n超过 ${n} 天的运行记录（日志、截图、故障包、道具及代币变化）现在就会删掉，以后也每天自动删，删了找不回来。两个游戏都算。`)) { renderKeep(); return; }
+  keepDone(await post("/api/history/keep", { days: n }), n ? `保留 ${n} 天` : "一直保留");
 });
 $("keep-box").addEventListener("click", async e => {
   const how = e.target.closest("[data-keep-del]")?.dataset.keepDel, d = dayData, game = lastState?.game || "这个游戏";
@@ -2733,7 +2775,7 @@ const GUIDE = [
       <p>E 站游戏充值的保护等级较低，账号里有余额（Ecoin）时只需两步即可完成充值。故即使本程序在开发过程中从未出现过误触导致充值的情况，且有两层防误触防护（每次点击前先核对落点：落在充值、购买入口的禁区内，或在落点的按钮上认出「购买」「储值」「充值」等字样，就不点击并立即停止本轮），也无法完全排除后续因界面变动或识别异常出现误触的风险。</p>
       <p>建议在使用本程序时不要在账号内留有余额（Ecoin）。若发生误触扣款，请第一时间联系官方申请退款，本程序概不负责。</p>
     </div>${gWarnOnly ? "" : '<p class="g-sub">勾选同意后可继续查看界面指引（后续步骤可随时跳过），以后点顶栏「?」能重看。</p>'}` },
-  { sel: "#nav", title: "四个页面", text: "<p>首页：现在在跑什么、跑得怎么样，和最近 7 天的记录。</p><p>任务：勾要做的，点「开始」。</p><p>定时：每天几点自动跑。</p><p>设置：主题、实时画面、历史记录、更新。</p>" },
+  { sel: "#nav", title: "四个页面", text: "<p>概览：现在在跑什么、跑得怎么样，和最近 7 天的记录。</p><p>任务：勾要做的，点「开始」。</p><p>定时：每天几点自动跑。</p><p>设置：主题、实时画面、历史记录、更新。</p>" },
   { sel: "#game-btn", title: "切换游戏", text: "点这里切换游戏。各游戏的勾选、定时和记录相互独立，运行中不能切换。" },
   { sel: "#hdr-state", title: "运行状态",
     text: () => `显示当前运行状态、下次定时，或${esc(DEV)}是否在线，点一下可直接跳到对应页面。旁边是北京时间和倒计时。` },
@@ -2742,7 +2784,7 @@ const GUIDE = [
       return `<p>展开分类勾选要做的项，勾选的会自动排进每天的各次定时。点行尾「›」改这一项的次数和关卡，也能只跑这一项。涉及花钻的选项默认都是 0。</p>${n.length ? `<p>当前游戏注意事项：</p><ul>${n.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}`;
     } },
   { tab: "tasks", sel: "#plan .shots-card", when: () => lastSpec.some(o => o.card === "shots"), title: "道具及代币变化",
-    text: "开启后，每轮前后会自动统计一次资源数量变化（单轮约多花 1–3 分钟），结果在「首页」对应那次运行的卡片里展开查看。只记录数值。" },
+    text: "开启后，每轮前后会自动统计一次资源数量变化（单轮约多花 1–3 分钟），结果在「概览」对应那次运行的卡片里展开查看。只记录数值。" },
   { tab: "tasks", sel: "#go", title: "开始 / 停止",
     text: () => `<p>点「开始」马上把今天还没做的按顺序做一遍。运行中这个按钮变成「停止」。当天已完成的会自动跳过，不会重复消耗体力或次数。</p><p>「快捷选项」里有接管（把游戏搬到${esc(DEV)}屏幕上自己玩）、交还、继续未完成。</p>` },
   { tab: "tasks", sel: "#log-toggle", title: "日志", text: "点「日志」在这一页展开运行日志，再点收起。" },
@@ -2759,11 +2801,11 @@ const GUIDE = [
   { tab: "home", sel: "#ends", when: () => !!lastState?.deadlines?.length, title: "活动倒计时",
     text: "运行经过活动页时自动读取的官方结束时间，本地实时倒计时；还没进过的活动暂不显示。" },
   { tab: "home", sel: () => lastState?.fault ? "#fault" : "#status", title: "报错",
-    text: () => `运行报错时，${lastState?.fault ? "这里" : "这里下方"}会出现红框，点「报告日志」。` },
+    text: () => `运行报错时，${lastState?.fault ? "这里" : "这里下方"}会出现红框，点「报告日志」，在弹出的分享面板里选微信或 QQ 发出去。` },
   { tab: "set", sel: "#probe-open", title: "连接诊断",
     text: () => `第一次使用建议先做一次：连接${esc(DEV)}、抓一帧游戏画面、识别一次文字，确认都正常再开始。全程只读，不会点击游戏。` },
   { tab: "set", sel: "#sg-pv", title: "实时画面",
-    text: "想在首页小窗里看游戏正在跑的画面，就在这里打开（默认关，开着更耗电）。清晰度和刷新快慢也在这里调。" },
+    text: "想在概览页小窗里看游戏正在跑的画面，就在这里打开（默认关，开着更耗电）。清晰度和刷新快慢也在这里调。" },
   { tab: "set", sel: "#upd-open", title: "检查更新",
     text: "有新版本时面板会自动提示，由你决定是否更新；在这里也可以手动检查。" },
   { sel: "#guide-open", title: "随时回看", text: "以后想重看指引，点这里，或「设置 › 帮助」。" },
@@ -2938,6 +2980,64 @@ function notesAuto() {       // 新装的没有「更新」可说，直接记成
 $("notes-open").onclick = () => notesOpen(true);
 $("notes-ok").onclick = () => $("notes-dialog").close();
 $("notes-dialog").addEventListener("close", notesSeen);
+
+// ---- 游戏包应用内下载 / 更新：切换器「＋ 安装游戏」和设置 › 更新 › 游戏包。结果写在窗口里（toast 在首页，窗口开着时看不到）----
+let packsData = null, packsBusy = "";
+function packsMsg(kind, text) {
+  const m = $("packs-msg");
+  m.className = kind; m.textContent = text; m.hidden = !text;
+}
+function packsRender() {
+  const d = packsData, body = $("packs-body");
+  $("packs-check").disabled = !!packsBusy || !d || d.checking;
+  if (!d) { body.innerHTML = '<p class="wait">读取中…</p>'; return; }
+  body.innerHTML = d.packs.map(x => {
+    const ver = x.installed ? (x.action ? `v${x.installed} → v${x.latest}` : `v${x.installed}`) : `v${x.latest}`;
+    const meta = [ver, x.action ? fmtBytes(x.size) : ""].filter(Boolean).join(" · ");
+    const act = x.needs_app ? '<span class="pk-s">需要新版应用</span>'
+      : x.action ? `<button type="button" class="small primary" data-pack="${esc(x.remote_id)}"${packsBusy || running ? " disabled" : ""}>${packsBusy === x.remote_id ? "安装中…" : x.action === "update" ? "更新" : "安装"}</button>`
+      : `<span class="pk-s">${x.latest ? "已是最新" : "已安装"}</span>`;
+    return `<div class="pk" style="--g:${esc(x.cart?.color || "")}">${x.has_art ? gameIcon(x) : '<i class="gdot"></i>'}<span class="pk-t"><b>${esc(x.name)}</b><small>${esc(meta)}</small></span>${act}</div>`;
+  }).join("") || '<p class="wait">没有游戏包</p>';
+}
+async function packsLoad(check) {
+  $("packs-check").disabled = true;
+  try {
+    const r = await fetchT(`/api/packs?check=${check}`, 30000);
+    if (r.ok) {
+      const d = packsData = await r.json();
+      if (d.status === "error") packsMsg("bad", `检查失败：${d.error || "无法连接更新源"}`);
+      else if (running && d.packs.some(x => x.action && !x.needs_app)) packsMsg("bad", "正在运行，等这一轮结束再安装");
+    } else packsMsg("bad", `请求失败（${r.status}）`);
+  } catch { packsMsg("bad", "后台已断开，请从桌面重新打开"); }
+  packsRender();
+}
+function packsOpen() {
+  if (document.querySelector("dialog[open]")) return;
+  packsMsg("", ""); packsRender();
+  $("packs-dialog").showModal();
+  packsLoad(1);
+}
+$("packs-open").onclick = packsOpen;
+$("packs-close").onclick = () => $("packs-dialog").close();
+$("packs-check").onclick = () => { packsMsg("", ""); packsLoad(2); };
+$("packs-dialog").addEventListener("close", () => { notesDone = false; });      // 更新了游戏包：关掉窗口后弹它的更新公告
+$("packs-body").addEventListener("click", async e => {
+  const id = e.target.closest("[data-pack]")?.dataset.pack;
+  if (!id || packsBusy) return;
+  packsBusy = id; packsMsg("", ""); packsRender();
+  let r, d;
+  try {
+    r = await fetchT("/api/packs/install", 180000, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+    d = await r.json().catch(() => ({}));
+  } catch { r = null; }
+  packsBusy = "";
+  if (r?.ok) {
+    packsData = d; gamesKey = "";
+    packsMsg("ok", d.fresh ? `已安装 ${d.name} v${d.version}` : `${d.name} 已更新到 v${d.version}`);
+  } else packsMsg("bad", r ? `安装失败：${d.error || `请求失败（${r.status}）`}` : "后台已断开，请从桌面重新打开");
+  packsRender();
+});
 
 // ---- 版本更新检测（路线 A：自动检测新版，由用户决定是否更新；优先应用内下载安装，同时保留浏览器下载）----
 let updData = null, updDl = null, updPollTimer = 0, updChecking = false;

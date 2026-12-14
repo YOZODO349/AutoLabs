@@ -29,6 +29,7 @@ from typing import Any
 import yaml
 
 from . import daily
+from . import packs
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE_FILE = ROOT / "config" / "power_state.json"
@@ -337,7 +338,7 @@ def all_schedules(root: Path = ROOT) -> list[dict]:
     if daily.load_paused(root):
         return []
     slots = []
-    for flow_file in sorted((root / "packs").glob("*/flow.yaml")):
+    for flow_file in packs.flow_files(root):
         try:
             cfg = daily.read_flow(flow_file)
         except (OSError, yaml.YAMLError):

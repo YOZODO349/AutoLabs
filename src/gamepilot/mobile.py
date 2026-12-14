@@ -25,6 +25,7 @@ import yaml
 
 from . import app as panel
 from . import daily
+from . import packs
 from .engine import ROOT
 
 LOG = ROOT / "runs" / "schedule.log"
@@ -45,7 +46,7 @@ def log(text: str) -> None:
 def all_slots() -> list[dict]:
     """Every game's daily logins with the times the panel may have moved them to."""
     out = []
-    for flow_file in sorted((ROOT / "packs").glob("*/flow.yaml")):
+    for flow_file in packs.flow_files(ROOT):
         pack = flow_file.parent.name
         try:
             flow = daily.read_flow(flow_file)

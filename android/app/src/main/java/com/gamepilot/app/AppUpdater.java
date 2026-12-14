@@ -401,5 +401,11 @@ final class AppUpdater {
         public void openInBrowser(String url) {
             AppUpdater.this.openInBrowser(url);
         }
+
+        /** Fault zip → system share sheet (WeChat / QQ …). Blocks while it pulls the zip from the engine; "" = opened. */
+        @JavascriptInterface
+        public String shareFile(String path, String name) {
+            return ShareProvider.shareFault(activity, path, name);
+        }
     }
 }

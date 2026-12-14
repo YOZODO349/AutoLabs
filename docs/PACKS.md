@@ -104,3 +104,15 @@ from gamepilot.engine import Engine, HomeLost, SpendBlocked, StepFailed
 - 首次接入或排查设备画面时，可以先在面板「设置 › 运行 › 连接诊断」跑一遍只读检测。
 - PC 上调试单步操作和看图可以用 `uv run python tools/look.py [tap X Y] --wait 秒`。
 - 改完 `tasks.py` 需要重启引擎生效；改 `panel.html` 直接刷新面板即可。
+
+## 发布：让玩家在应用里安装和更新
+
+应用自带的游戏包在 `packs/`，玩家在面板里下载的放在 `packs_dl/`；同一个游戏两处都有时用版本号大的那份（版本号＝`changelog.yaml` 最上面一条）。
+
+面板的「＋ 安装游戏」（或 设置 › 更新 › 游戏包）按 `config/update.yaml` 的 `pack_repos` 逐个查仓库的最新 Release：
+
+1. 在 `changelog.yaml` 最上面加一条新版本。
+2. 打包：`uv run python tools/make_pack_release.py <游戏包目录> <包 id> <输出目录> [--min-app N]`，得到 `AutoLabs-pack-<id>-<版本>.zip` 和发布说明。游戏包用到了引擎的新接口时写 `--min-app <应用 versionCode>`，旧应用不会装它。
+3. 在游戏包仓库发布：`gh release create v<版本> <zip> --title "<名字> <版本>" --notes-file <发布说明>`。tag 必须是 `v<版本>`，不要标 prerelease。
+
+发布说明里的 `pack_id` / `name` / `package` / `color` / `min_app` 和带文件名的 SHA-256 一行是应用要读的，别删。应用只从配置里写的仓库、经 HTTPS 下载，SHA-256 对不上、包里的安装包名或版本号和发布的不一致都不会安装；装上后引擎读不了会退回原来的那份。

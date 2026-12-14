@@ -32,6 +32,7 @@ from pydantic import BaseModel
 from . import daily
 from . import deadlines
 from . import envcheck
+from . import packs as packs_mod
 from . import probe as probe_mod
 from . import unlock as unlock_mod
 from . import power as power_mod
@@ -48,7 +49,7 @@ MOBILE = False             # True when started by gamepilot.mobile (the program 
 def _games() -> list[dict]:
     """Every pack folder is a game the panel can run."""
     out = []
-    for flow in sorted((ROOT / "packs").glob("*/flow.yaml")):
+    for flow in packs_mod.flow_files(ROOT):
         try:
             cfg = yaml.safe_load(flow.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError):
@@ -82,6 +83,7 @@ last_seen = time.monotonic()
 (ROOT / "runs").mkdir(exist_ok=True)
 run_store = daily.RunStore(ROOT / "runs")
 update_mgr = updater_mod.UpdateManager(ROOT)
+pack_mgr = packs_mod.PackManager(ROOT)
 class _RunFiles(StaticFiles):
     """runs/ 下只给导出的故障包 zip（电脑上点链接下载）。截图、整轮记录都不给：用户全程不看游戏截图（用户 2026-12-10），
     读数字、补读、agent 修故障都直接读文件。"""
@@ -212,7 +214,7 @@ def app_icon():
 @app.get("/api/art/{pack}/{path:path}")
 def art(pack: str, path: str):
     """游戏包里的原图（packs/<包>/art/），面板选活动等处显示。"""
-    base = (ROOT / "packs" / pack / "art").resolve()
+    base = (packs_mod.pack_dir(pack, ROOT) / "art").resolve()
     f = (base / path).resolve()
     if base not in f.parents or not f.is_file():
         return Response(status_code=404)
@@ -223,7 +225,7 @@ def game_deadlines() -> list[dict]:
     """活动结束倒计时：只列当前选中游戏的限时活动（用户 2026-12-06：樱境的只在樱境界面显示），快结束的在前（/api/state 每 0.7 秒问一次：flow 和读数文件都是变了才重读）。
     只列游戏里读到过官方时间的（用户 2026-12-07：没确认的不显示，也不用标「官方 / 普查」）。"""
     try:
-        flow = daily.read_flow(ROOT / "packs" / game_id / "flow.yaml")
+        flow = daily.read_flow(engine.pack_dir / "flow.yaml")
     except (OSError, yaml.YAMLError):
         return []
     return sorted((d for d in deadlines.listing(flow, game_id, ROOT) if d["src"] == "game"), key=lambda d: d["end"])
@@ -282,6 +284,7 @@ def state():
             "deadlines": game_deadlines(),
             "device_word": "手机" if engine.dev.direct else "平板",
             "paused": daily.load_paused(ROOT),
+            "pack_updates": pack_mgr.updates(),
             "panel_rev": _panel_rev(),
             "app_version": app_version()}
 
@@ -365,17 +368,23 @@ def switch_game(req: GameRequest):
     if req.id != game_id:
         # 换游戏不断开平板：同一台平板、同一路画面直接交给新游戏用。以前先 release_device() 再重连，
         # 要等后台线程手里的平板锁（连平板、开画面流要好几秒），这段时间面板一直停在旧游戏上。
-        old, new = engine, Engine(req.id)
-        new.dev, new.dev_lock, new.tablet_asleep = old.dev, old.dev_lock, old.tablet_asleep
-        new.stream, old.stream = old.stream, None
-        engine, game_id = new, req.id
+        _use_engine(Engine(req.id))
         try:
             LAST_GAME.parent.mkdir(parents=True, exist_ok=True)
             LAST_GAME.write_text(json.dumps({"id": req.id}), encoding="utf-8")
         except OSError:
             pass
-        threading.Thread(target=_hand_over_stream, args=(old, new), daemon=True).start()
     return {"ok": True, "game_id": game_id}
+
+
+def _use_engine(new: Engine) -> None:
+    """面板换成用这个引擎（换游戏、当前游戏的游戏包更新了）：平板和画面流原样交过去。"""
+    global engine, game_id
+    old = engine
+    new.dev, new.dev_lock, new.tablet_asleep = old.dev, old.dev_lock, old.tablet_asleep
+    new.stream, old.stream = old.stream, None
+    engine, game_id = new, new.pack_dir.name
+    threading.Thread(target=_hand_over_stream, args=(old, new), daemon=True).start()
 
 
 def _hand_over_stream(old: Engine, new: Engine) -> None:
@@ -553,7 +562,7 @@ APP_CHANGELOG = Path(__file__).with_name("changelog.yaml")
 def _note_sources() -> list[dict]:
     return [{"key": "app", "kind": "app", "name": "AutoLabs", "log": daily.read_changelog(APP_CHANGELOG)}] + [
         {"key": f"pack:{g['id']}", "kind": "pack", "id": g["id"], "name": g["name"], "cart": g.get("cart") or {},
-         "log": daily.read_changelog(ROOT / "packs" / g["id"] / "changelog.yaml")} for g in GAMES]
+         "log": daily.read_changelog(packs_mod.pack_dir(g["id"], ROOT) / "changelog.yaml")} for g in GAMES]
 
 
 @app.get("/api/notes")
@@ -750,6 +759,7 @@ def fault_pack(folder: Path, out_dirs: list[Path], info: dict | None = None) -> 
     raise OSError("没有地方能写故障包")
 
 
+FAULT_OUT = Path("/sdcard/Download/AutoLabs")  # 手机上故障包存这里（玩家在「下载/AutoLabs/」能看到）
 FEEDBACK_REPO = "YOZODO349/AutoLabs"   # 故障报告提交到这个仓库的 Issues（用户 2026-12-13：GitHub Issue 附故障包）
 ISSUE_LOG_LINES = 15                   # 预填进 Issue 的日志行数（地址太长 GitHub 会拒，压缩包里有全部）
 
@@ -769,7 +779,7 @@ def _pack_hash(pack: str) -> str:
     h = hashlib.sha256()
     for n in ("flow.yaml", "tasks.py"):
         try:
-            h.update((ROOT / "packs" / pack / n).read_bytes())
+            h.update((packs_mod.pack_dir(pack, ROOT) / n).read_bytes())
         except OSError:
             return ""
     return h.hexdigest()[:10]
@@ -846,6 +856,7 @@ def update_status(vc: int = 0, vn: str = "", abi: str = "", auto: int = 1):
     ov = _cur_override(vc, vn, abi)
     if auto:
         update_mgr.check_async_if_stale(ov)
+        pack_mgr.check_async_if_stale()
     return update_mgr.snapshot(ov)
 
 
@@ -858,6 +869,40 @@ def update_check(req: UpdateCheckRequest | None = None):
 @app.post("/api/update/ignore")
 def update_ignore(req: UpdateIgnoreRequest):
     return update_mgr.set_ignored(req.version, cur_override=_cur_override(req.version_code, req.version_name, req.abi))
+
+
+# ---- 游戏包应用内下载 / 更新（packs.py）----
+class PackInstallRequest(BaseModel):
+    id: str
+
+
+def _app_code() -> int:
+    return updater_mod.current_version(ROOT)["version_code"]
+
+
+@app.get("/api/packs")
+def packs_list(check: int = 0):
+    """已装的和官方有的游戏包。check=1：超过 5 分钟没查过就先查一次（打开窗口时）；2：现在就查（点「检查更新」）。"""
+    if check:
+        pack_mgr.check(force=check > 1 or time.time() - pack_mgr.listing()["checked_at"] > 300)
+    return pack_mgr.listing(_app_code())
+
+
+@app.post("/api/packs/install")
+def packs_install(req: PackInstallRequest):
+    if engine.running() or engine.probing:
+        return JSONResponse({"ok": False, "error": "正在运行，等这一轮结束再安装"}, status_code=409)
+    made: dict[str, Engine] = {}
+    try:
+        got = pack_mgr.install(req.id, _app_code(), verify=lambda pid: made.update(e=Engine(pid)))
+    except packs_mod.PackError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    GAMES[:] = _games()
+    if got["fresh"]:        # 新装的没有「更新」可说：记成看过，不然会把最新一条当成更新弹出来
+        daily.save_notes_seen(ROOT, [{"key": f"pack:{got['id']}", "log": [{"version": got["version"]}]}])
+    elif got["id"] == game_id:
+        _use_engine(made["e"])
+    return {"ok": True, **got, **pack_mgr.listing(_app_code())}
 
 
 @app.post("/api/fault/export")
@@ -875,13 +920,27 @@ def fault_export(req: FaultExportRequest | None = None):
             return JSONResponse({"ok": False, "error": "现在没有故障包"}, status_code=400)
     report = fault_report(folder)
     try:
-        path, outside = fault_pack(folder, [Path("/sdcard/Download/AutoLabs")] if MOBILE else [], report)
+        path, outside = fault_pack(folder, [FAULT_OUT] if MOBILE else [], report)
     except OSError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
-    issue = issue_url(report)
+    issue, file = issue_url(report), f"/api/fault/file/{folder.name}"
     if outside:
-        return {"ok": True, "name": path.name, "saved": f"已存到手机「下载/AutoLabs/{path.name}」", "issue": issue}
-    return {"ok": True, "name": path.name, "url": f"/runs/{folder.name}/{path.name}", "issue": issue}
+        return {"ok": True, "name": path.name, "saved": f"已存到手机「下载/AutoLabs/{path.name}」", "issue": issue, "file": file}
+    return {"ok": True, "name": path.name, "url": f"/runs/{folder.name}/{path.name}", "issue": issue, "file": file}
+
+
+@app.get("/api/fault/file/{run}")
+def fault_file(run: str):
+    """The packed zip of one run, wherever fault_pack put it (user 2026-12-14: players can't find 下载/AutoLabs/ on the
+    phone, they just want one button that opens WeChat / QQ). The App pulls it from here into its own cache and hands it
+    to the system share sheet: the zip in Download was written by the shell-uid engine, the App can't read it there."""
+    if not re.fullmatch(r"\d{8}_\d{6}", run):
+        raise HTTPException(404)
+    name = f"AutoLabs-fault-{run}.zip"
+    for d in ([FAULT_OUT] if MOBILE else []) + [ROOT / "runs" / run]:
+        if (d / name).is_file():
+            return FileResponse(d / name, media_type="application/zip", filename=name, headers={"Cache-Control": "no-store"})
+    raise HTTPException(404)
 
 
 @app.post("/api/start")

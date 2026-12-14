@@ -12,3 +12,11 @@ check_interval_hours: 6
 
 # 单次请求超时（秒），超时静默忽略，不阻塞面板加载
 timeout_s: 4
+
+# 游戏包（面板「安装游戏」里下载 / 更新）：每个仓库查 releases/latest 里的 zip（tools/make_pack_release.py 生成）
+pack_repos:
+  - YOZODO349/AutoLabs-pack-rise-of-eros
+  - YOZODO349/AutoLabs-pack-cherry-tale
+
+# 可选：游戏包清单 JSON（{"packs": [{id, name, package, color, version, min_app, url, sha256, size}]}），填了就先查它
+pack_manifest_url: ""

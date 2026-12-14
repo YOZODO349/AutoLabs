@@ -25,6 +25,7 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from gamepilot import daily
+from gamepilot import packs
 from gamepilot import power as power_mod
 
 URL = "http://127.0.0.1:47820"
@@ -85,7 +86,7 @@ def main() -> int:
         print(__doc__)
         return 2
     pack, slot_id = sys.argv[1], sys.argv[2]
-    flow = yaml.safe_load((ROOT / "packs" / pack / "flow.yaml").read_text(encoding="utf-8"))
+    flow = yaml.safe_load((packs.pack_dir(pack, ROOT) / "flow.yaml").read_text(encoding="utf-8"))
     slots = {s["id"]: s for s in daily.load_schedule(pack, ROOT, flow.get("schedule", []))}
     if slot_id == "--list":
         for s in slots.values():
