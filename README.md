@@ -131,3 +131,5 @@ tests/              离线测试用例
 ## 开源协议
 
 基于 [GNU AGPL-3.0](LICENSE) 发布。第三方组件及协议说明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+
+**协作致谢**：感谢 Claude 和 Gemini 在 AutoLabs 开发过程中提供的帮助。
