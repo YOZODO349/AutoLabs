@@ -3114,7 +3114,7 @@ function renderUpdateUI() {
   $("upd-notes").textContent = notes;
 
   const inAppSupported = hasAndroidUpdater() && hasNew && !!d.latest.download_url;
-  const browserUrl = hasNew ? (d.latest.download_url || d.latest.page_url || "") : "";
+  const browserUrl = d?.status === "error" ? d.release_page : hasNew ? (d.latest.download_url || d.latest.page_url) : "";
   const dlActive = dl && ["downloading", "verifying", "ready", "installing", "error"].includes(dl.state);
   const sameVer = dl && (!dl.version || !hasNew || dl.version === d.latest.version_name);
   const prog = $("upd-prog"), errEl = $("upd-err");
@@ -3164,7 +3164,7 @@ function renderUpdateUI() {
   } else {
     inBtn.hidden = true;
     brBtn.hidden = !browserUrl;
-    brBtn.textContent = "前往下载"; brBtn.className = "primary";
+    brBtn.textContent = d?.status === "error" ? "前往 GitHub 下载" : "前往下载"; brBtn.className = "primary";
   }
 }
 function startUpdDlPoll() {
@@ -3233,7 +3233,7 @@ $("upd-dialog").addEventListener("click", e => { if (e.target === $("upd-dialog"
 $("upd-check").onclick = checkUpdateNow;
 $("upd-ignore").onclick = () => ignoreUpdate(updData?.ignored ? "" : (updData?.latest?.version_name || ""));
 $("upd-browser").onclick = () => {
-  const url = updData?.latest?.download_url || updData?.latest?.page_url;
+  const url = updData?.status === "error" ? updData.release_page : updData?.latest?.download_url || updData?.latest?.page_url;
   if (!url) return;
   if (hasAndroidUpdater()) androidBridge().openInBrowser(url);
   else window.open(url, "_blank", "noopener");

@@ -302,7 +302,8 @@ class UpdateManager:
         with self._lock:
             st = dict(self._state)
             checking = self._checking
-        latest = st.get("latest") if isinstance(st.get("latest"), dict) else None
+        latest = st.get("latest") if st["status"] == "ok" and isinstance(st.get("latest"), dict) else None
+        repo = cfg["github_repo"]
         has_update = bool(latest) and is_newer(
             cur["version_code"], cur["version_name"],
             int(latest.get("version_code") or 0), str(latest.get("version_name") or ""),
@@ -313,6 +314,7 @@ class UpdateManager:
         status = st["status"] if configured else "unconfigured"
         return {
             "configured": configured,
+            "release_page": f"https://github.com/{repo}/releases/latest" if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) else "",
             "checking": checking,
             "status": status,
             "error": st["error"] if configured else "",
@@ -367,10 +369,17 @@ class UpdateManager:
         source = ""
 
         try:
-            if cfg["manifest_url"]:
+            repo = cfg["github_repo"]
+            manifest = cfg["manifest_url"]
+            if not manifest and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+                manifest = f"https://github.com/{repo}/releases/latest/download/version.json"
+            if manifest:
                 try:
-                    raw = self.fetcher(cfg["manifest_url"], cfg["timeout_s"], None)
+                    raw = self.fetcher(manifest, cfg["timeout_s"], None)
                     found = parse_manifest(raw, abi)
+                    if not cfg["manifest_url"] and (not found["download_url"] or not found["sha256"]):
+                        found = None
+                        raise ValueError("发布清单缺少下载地址或校验值")
                     source = "manifest"
                 except Exception as e:
                     errors.append(f"清单源：{self._short_err(e)}")

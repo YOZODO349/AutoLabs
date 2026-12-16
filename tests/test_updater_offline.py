@@ -88,6 +88,28 @@ def test_manifest_primary_source_and_abi_selection(tmp_path):
     assert st4["has_update"] is False and st4["ignored"] is False
 
 
+def test_release_asset_avoids_api_and_errors_hide_cached_update(tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/update.yaml").write_text("github_repo: demo/app\n")
+    page = "https://github.com/demo/app/releases/latest"
+    calls = []
+
+    def fetch(url, timeout, headers):
+        calls.append(url)
+        if len(calls) == 1:
+            return {"version_code": 99, "version_name": "1.0.0", "sha256": "a"*64,
+                    "download_url": page + "/download/app.apk"}
+        raise OSError("offline")
+
+    mgr = updater.UpdateManager(tmp_path, fetcher=fetch)
+    assert mgr.check(force=True)["has_update"]
+    assert calls == [page + "/download/version.json"]
+    failed = mgr.check(force=True)
+    assert calls[-1] == "https://api.github.com/repos/demo/app/releases/latest"
+    assert failed["status"] == "error" and failed["release_page"] == page
+    assert not failed["has_update"] and failed["latest"] is None
+
+
 def test_fallback_to_github_releases_when_manifest_fails(tmp_path):
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "update.yaml").write_text(
