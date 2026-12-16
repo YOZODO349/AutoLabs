@@ -118,6 +118,7 @@ def record(pack: str, root: Path, key: str, name: str, end: float, raw: str, kin
     f = file_of(pack, root)
     f.parent.mkdir(exist_ok=True)
     f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+    _cache.pop(str(f), None)  # 快速连续写入时，文件时间戳和长度可能都没变。
     return out
 
 

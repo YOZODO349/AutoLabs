@@ -25,6 +25,7 @@ Every change is also logged (config/times_log_<pack>.json), so a past day shows 
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -584,6 +585,18 @@ def _bj_hm(ts: float) -> str:
     return datetime.fromtimestamp(ts, BJ).strftime("%H:%M")
 
 
+# The public export rewrites private pack IDs. Match their original fingerprints
+# without shipping private names or changing any archived result.json.
+_OLD_PACKS = {
+    "9d8a0c8bd85a5d4654bf57dc43f74265a57dd93217814e57cf0db1953ebe45ec": "rise_of_eros",
+    "57370c761c9d58690e7bc47081b9646f876ec82e39bd00cb88ac1636825aec28": "cherry_tale",
+}
+
+
+def _matches_pack(saved: str, pack: str) -> bool:
+    return saved == pack or (isinstance(saved, str) and _OLD_PACKS.get(hashlib.sha256(saved.encode()).hexdigest()) == pack)
+
+
 class RunStore:
     """Parsed result.json files, read once and kept (a run folder never changes after it finishes)."""
 
@@ -633,14 +646,15 @@ class RunStore:
                 hit = (mtime, data)
                 self._cache[e.name] = hit
             d = hit[1]
-            if not d or not d.get("started_at") or d.get("pack", pack) != pack or d.get("game") != game_name:
+            if not d or not d.get("started_at") or d.get("game") != game_name or not _matches_pack(d.get("pack", pack), pack):
                 continue
             label = d.get("label")
             if label is None:                      # runs before 11-30 did not store it: look it up in schedule.log
                 slot_log = slot_log if slot_log is not None else self._slot_log()
-                near = [s for t, p, s in slot_log if p == pack and abs(t - d["started_at"]) < 120]
+                near = [s for t, p, s in slot_log if abs(t - d["started_at"]) < 120 and _matches_pack(p, pack)]
                 label = f"slot:{near[0]}" if near else ""
-            out.append({"dir": e.name, "label": label, "slot": d.get("slot") or "", **{k: d.get(k) for k in
+            out.append({"dir": e.name, "label": label, "slot": d.get("slot") or "",
+                        "legacy_pack": d.get("pack", pack) != pack, **{k: d.get(k) for k in
                         ("status", "message", "started_at", "finished_at", "segments", "shots")}})
         return out
 
@@ -672,7 +686,7 @@ class RunStore:
                 hit = (mtime, keep)
                 self._shot_cache[name] = hit
             d = hit[1]
-            if d and (d.get("pack") or pack) == pack and d.get("game") == game_name:
+            if d and d.get("game") == game_name and _matches_pack(d.get("pack") or pack, pack):
                 out.append({"dir": name, **d})
                 if len(out) >= limit:
                     break
@@ -738,7 +752,7 @@ def _run_slot(run: dict, schedule: list[dict]) -> str | None:
         return run["slot"]
     label = run.get("label") or ""
     if label.startswith("slot:"):
-        return label[5:]
+        return label[5:] if label[5:] in ids else None
     m = _SLOT_LABEL.match(label)
     if m and ("定时" in label or "补跑" in label or "手动" in label) and schedule:
         h, mm = map(int, m[1].split(":"))
@@ -765,12 +779,27 @@ def build_day(runs: list[dict], schedule: list[dict], segments: list[dict], rese
     day_runs = [r for r in runs if game_day(r["started_at"], reset_hour) == day]
     schedule = [{**s, "time": time_on_day(s, time_log or [], day, reset_hour)} for s in schedule]
     fired: dict[str, str] = {}                     # a scheduled run's own time beats the log
-    for r in day_runs:
+    old_segments = {}
+    unfinished = set()
+    for r in sorted(day_runs, key=lambda r: r["started_at"]):
         own = _run_slot(r, schedule)
         m = _SLOT_LABEL.match(r.get("label") or "")
         if own and m and "定时" in r["label"]:
             fired.setdefault(own, norm_time(m[1]))
-    schedule = [{**s, "time": fired.get(s["id"], s["time"])} for s in schedule]
+            # Recover the old slot from the original attempt, not a retry.
+            # Leave carried-over work for the make-up logic below.
+            if r.get("legacy_pack") and day < game_day(now, reset_hour):
+                current = next(s["segments"] for s in schedule if s["id"] == own)
+                expected = [sid for sid in _segs_of(r) if sid in current or sid not in unfinished]
+                if expected:
+                    old_segments.setdefault(own, expected)
+        for sid, seg in _segs_of(r).items():
+            if seg["status"] == "done":
+                unfinished.discard(sid)
+            elif own:
+                unfinished.add(sid)
+    schedule = [{**s, "time": fired.get(s["id"], s["time"]),
+                 "segments": old_segments.get(s["id"], s["segments"])} for s in schedule]
     names = {s["id"]: s["name"] for s in segments}
     impl = {s["id"]: s.get("implemented", True) for s in segments}
     slots = sorted(schedule, key=lambda s: slot_pos(s["time"], reset_hour))

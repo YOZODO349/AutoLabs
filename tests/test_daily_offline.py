@@ -1,4 +1,6 @@
 """The panel's daily overview: runs sorted into the scheduled logins (no tablet needed)."""
+import hashlib
+import json
 from datetime import datetime
 
 import pytest
@@ -21,6 +23,30 @@ def run(start: float, label: str, **segs) -> dict:
     return {"dir": "x", "label": label, "status": "done", "message": "", "started_at": start, "finished_at": start + 60,
             "segments": [{"id": k, "name": k, "status": v, "detail": "卡住了" if v == "failed" else "", "steps": []}
                          for k, v in segs.items()]}
+
+
+def test_history_survives_pack_rename(tmp_path, monkeypatch):
+    old, new = "previous", "current"
+    monkeypatch.setitem(daily._OLD_PACKS, hashlib.sha256(old.encode()).hexdigest(), new)
+    for i, (pack, game) in enumerate([(old, "A"), (new, "A"), ("other", "A"), (old, "B")]):
+        folder = tmp_path / "runs" / f"20261215_05010{i}"
+        (folder / "status").mkdir(parents=True)
+        record = run(ts("2026-12-15", "05:01") + i, "05:01 定时" if not i else "续接",
+                     boot="done", guild="failed", arena="off")
+        record.update(pack=pack, game=game, slot="dawn", shots=[{"id": "home"}])
+        (folder / "result.json").write_text(json.dumps(record), encoding="utf-8")
+    store = daily.RunStore(tmp_path / "runs")
+    runs = store.runs(new, "A", since_days=36500)
+    assert [r["dir"] for r in runs] == ["20261215_050100", "20261215_050101"]
+    assert [r["dir"] for r in store.shot_runs(new, "A")] == ["20261215_050101", "20261215_050100"]
+    changed = [{**SCHEDULE[0], "segments": ["boot", "arena", "mail"]}, SCHEDULE[1]]
+    history = daily.build_history(runs, changed, SEGMENTS, 5, ts("2026-12-16", "09:00"))
+    assert history[1]["slots"][0] == {"id": "dawn", "time": "05:01", "state": "partial", "done": 1, "total": 2}
+    assert history[0]["slots"][0]["total"] == 3
+    night = run(ts("2026-12-15", "22:30"), "22:30 定时", boot="done", guild="done", mail="done", tasks="done")
+    night["legacy_pack"] = True
+    day = daily.build_day([*runs, night], changed, SEGMENTS, 5, "2026-12-15", ts("2026-12-16", "09:00"))
+    assert [(s["state"], s["total"]) for s in day["slots"]] == [("fixed", 2), ("done", 3)]
 
 
 def test_runs_go_to_their_login_and_best_result_counts():
