@@ -826,7 +826,14 @@ class Engine:
         known = {s["id"] for s in self.segments}
         known -= daily.switches(self.flow, daily.load_items_off(self.pack_dir.name, ROOT))[0]   # 配置里后来不勾了的不再算没做完
         data["segments"] = [s for s in data.get("segments", []) if s.get("id") in known]
+        if data["segments"] and all("origin" in s for s in data["segments"]):
+            self._pending_summary(data)
         return data if data.get("day") == self._game_day() and data["segments"] else None
+
+    def _pending_summary(self, data: dict) -> None:
+        remaining = sorted(data["segments"], key=lambda s: daily.slot_pos(s["since"][-5:], self.day_reset_hour))
+        data["since"] = remaining[0]["since"]
+        data["labels"] = list(dict.fromkeys(s["origin"] for s in remaining if s["origin"]))
 
     def pending_ids(self) -> list[str]:
         """Segments that finish today's leftovers; the boot segment goes first so the game is open."""
@@ -864,15 +871,22 @@ class Engine:
             self.clear_pending()
             return
         order = [s["id"] for s in self.segments]
-        labels = old.get("labels", [])
-        if left and label and label not in labels:
-            labels = [*labels, label]
         now = datetime.now(self.GAME_TZ).strftime("%m-%d %H:%M")
+        # 重试仍归首次未完成的场次；旧格式没有逐段来源，不能把所有旧场次都挂到新任务上。
+        previous = {s["id"]: s for s in old.get("segments", [])}
+        labels = old.get("labels", [])
+        for sid, seg in merged.items():
+            prior = previous.get(sid)
+            if prior is None:
+                seg.update(origin=label, since=now)
+            else:
+                seg.update(origin=prior.get("origin", labels[0] if len(labels) == 1 else ""),
+                           since=prior.get("since", old.get("since", now)))
+        data = {"day": self._game_day(), "updated": now,
+                "segments": sorted(merged.values(), key=lambda s: order.index(s["id"]))}
+        self._pending_summary(data)
         self._pending_file.parent.mkdir(exist_ok=True)
-        self._pending_file.write_text(json.dumps({
-            "day": self._game_day(), "since": old.get("since", now), "updated": now, "labels": labels,
-            "segments": sorted(merged.values(), key=lambda s: order.index(s["id"])),
-        }, ensure_ascii=False, indent=1), encoding="utf-8")
+        self._pending_file.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
     def turn_on_item(self, key: str, why: str = "") -> bool:
         """Tick an item of the 配置 column back on ("<category>/<item>") and let this run do its steps too

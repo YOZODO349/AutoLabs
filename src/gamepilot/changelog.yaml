@@ -1,6 +1,11 @@
 # 应用（引擎 + 面板 + App 外壳）的更新公告：更新后第一次打开面板时弹出（daily.read_changelog）。
 # 最新的一版写在最上面；出新版本前先在这里加一条，version 和 APK 的 versionName 一致。
 # 写给玩家看：只写改了什么，不写做法；游戏包的改动写在各自 packs/<游戏>/changelog.yaml 里，不写这里。
+- version: "0.1.6"
+  date: "2026-12-17"
+  fixed:
+    - 概览的未完成提醒只列仍需继续的场次，不再显示已经补完的场次
+
 - version: "0.1.5"
   date: "2026-12-16"
   fixed:
