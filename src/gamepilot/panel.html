@@ -610,6 +610,32 @@ li.skip .irow .when { color: var(--faint); }
 .opt-text { display: grid; gap: 4px; padding: 9px 12px; font-size: 13.5px; }
 .opt-text input { font: inherit; font-size: 13.5px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); min-width: 0; }
 .opt-text small { font-size: 12px; color: var(--muted); }
+/* 游戏包可用 cards 为单选项提供独立图卡，仍走原有的选项保存逻辑。 */
+.opt-cards { padding: 10px 12px 12px; display: grid; gap: 10px; }
+.opt-cards > b { font-size: 14px; }
+.opt-cards > small { color: var(--muted); font-size: 12px; text-align: center; }
+.opt-cards > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.opt-cards button {
+  position: relative; display: grid; justify-items: center; align-content: center; gap: 7px; height: auto;
+  min-height: clamp(102px, 15vh, 146px); padding: 18px 4px; border: 2px solid transparent; border-radius: 13px;
+  color: #fff; line-height: 1.35; font-size: clamp(16px, 4.8vw, 21px); text-shadow: 0 1px 3px #0004;
+  background: radial-gradient(ellipse at 0 0, #fff2, transparent 68%), linear-gradient(140deg, var(--from), var(--to)) border-box;
+}
+.opt-cards button strong { font-weight: 700; }
+.opt-cards button small { font-size: 12px; color: #fff; letter-spacing: .05em; }
+.opt-cards button[aria-checked="true"] { border-color: #ffe4a0; box-shadow: 0 0 0 1px #986321, inset 0 0 0 2px #0003; }
+.opt-cards button[aria-checked="true"]::after {
+  content: "✓"; position: absolute; top: -1px; right: -1px; background: #ffe4a0; color: #302113;
+  width: 25px; border-radius: 0 11px 0 12px; font: bold 17px/24px sans-serif; text-shadow: none;
+}
+@media (min-width: 620px) {
+  .opt-cards > div { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-height: 640px) {
+  .opt-cards { gap: 6px; padding: 6px 8px; }
+  .opt-cards > div { gap: 7px; }
+  .opt-cards button { min-height: 94px; gap: 4px; font-size: 16px; }
+}
 .opt-pick { display: grid; gap: 8px; padding: 10px 12px; }
 .opt-pick > b { font-size: 13.5px; font-weight: 600; }
 .opt-pick > small { font-size: 12px; color: var(--muted); margin-bottom: -2px; }
@@ -2139,6 +2165,15 @@ function optCtl(id) {      // 小项的选项：plan＝选关卡片，int＝加�
     const specOf = k => lastSpec.find(x => x.id === k);
     if (o.when && !Object.entries(o.when).every(([k, vals]) => vals.includes(String(lastOptions[k] ?? specOf(k)?.default ?? "").toLowerCase()))) return "";
     const all = o.choices || [], cur = all.some(([id]) => id === v) ? v : String(v ?? "").toLowerCase();
+    if (o.cards && !o.groups && all.length && all.every(([id]) => o.cards[id]?.name)) {
+      return `<div class="opt-cards"><b>${esc(o.name)}</b>
+        <div role="radiogroup" aria-label="${esc(o.name)}">${all.map(([id, label]) => {
+          const card = o.cards[id], color = value => /^#[0-9a-f]{6}$/i.test(value) ? value : "#425679";
+          return `<button type="button" role="radio" data-opt-pick="${esc(o.id)}" data-val="${esc(id)}" aria-checked="${id === cur}" style="--from:${color(card.from)};--to:${color(card.to)}">
+            <strong>${esc(card.name || label)}</strong>
+            ${o.card_detail ? `<small>${esc(o.card_detail)}</small>` : ""}</button>`;
+        }).join("")}</div>${o.help ? `<small>${esc(o.help)}</small>` : ""}</div>`;
+    }
     const groups = o.groups ? o.groups.map(([name, ids]) => [name, all.filter(([id]) => ids.includes(id))]) : [["", all]];
     const n = Math.max(...groups.map(([, list]) => list.length), 1);
     return `<div class="opt-pick"><b>${esc(o.name)}</b>${groups.map(([name, list]) =>
