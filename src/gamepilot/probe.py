@@ -62,7 +62,9 @@ def run(engine, root: Path, sleep=time.sleep) -> dict:
         try:
             engine.ensure_device()
             vd = engine.dev.virtual_display
-            add("连接设备", True, f"{engine.dev_word}已连上，{'后台屏幕' if vd else '屏幕'} {engine.dev.width}×{engine.dev.height}")
+            screen = (f"后台屏幕 {vd['width']}×{vd['height']}" if vd
+                      else f"屏幕 {engine.dev.width}×{engine.dev.height}")
+            add("连接设备", True, f"{engine.dev_word}已连上，{screen}")
         except (DeviceError, RuntimeError, OSError) as e:
             add("连接设备", False, f"连不上：{e}")
             return _finish(engine, root, pack, items, None)
@@ -90,7 +92,7 @@ def run(engine, root: Path, sleep=time.sleep) -> dict:
                 sleep(1)
                 frame = engine.frame()
         if not add("抓取游戏画面", has_picture(frame),
-                   f"{frame.shape[1]}×{frame.shape[0]}" + ("（刚替你把游戏开起来）" if started else "")
+                   f"识别用画面 {frame.shape[1]}×{frame.shape[0]}" + ("（刚替你把游戏开起来）" if started else "")
                    if has_picture(frame) else f"等了 {PICTURE_WAIT_S} 秒，后台屏幕上一直是黑的"):
             return _finish(engine, root, pack, items, None)
 

@@ -36,8 +36,11 @@ class ScreenStream:
         self.new_display, self.display_id = new_display, None
         self.bit_rate, self.max_fps, self.encoder = bit_rate, max_fps, encoder
         self._frame: np.ndarray | None = None
+        self._pending: av.VideoFrame | None = None
         self._frame_time = 0.0
         self.frames = 0
+        self._generation = time.monotonic_ns()
+        self.disconnected = False
         self._lock = threading.Lock()
         self._procs: list[subprocess.Popen] = []
 
@@ -93,7 +96,7 @@ class ScreenStream:
                 raise RuntimeError("the tablet did not create the virtual display")
             time.sleep(0.05)
         # an empty virtual display draws nothing, so there is no picture until an app is started on it
-        while self._frame is None and not self.new_display:
+        while not self.frames and not self.new_display:
             if time.monotonic() > deadline:
                 self.stop()
                 raise RuntimeError("screen stream connected but sent no picture")
@@ -144,14 +147,18 @@ class ScreenStream:
                 packet = av.Packet(len(raw))
                 packet.update(raw)
                 for frame in codec.decode(packet):
-                    self._put(frame.to_ndarray(format="bgr24"))
+                    self._put(frame)
                 config = b""
         except (OSError, ConnectionError):
             return
+        finally:
+            self.disconnected = True
 
-    def _put(self, img: np.ndarray) -> None:
+    def _put(self, frame: av.VideoFrame) -> None:
+        # H.264 must be decoded in order. Only convert frames actually used by OCR/preview.
         with self._lock:
-            self._frame, self._frame_time = img, time.monotonic()
+            self._pending, self._frame = frame, None
+            self._frame_time = time.monotonic()
             self.frames += 1
 
     def latest(self) -> tuple[np.ndarray, float]:
@@ -160,12 +167,29 @@ class ScreenStream:
         A still screen sends no new frames, so an old frame can still be current.
         """
         with self._lock:
-            return self._frame, time.monotonic() - self._frame_time
+            return self._image_locked(), time.monotonic() - self._frame_time
+
+    def _image_locked(self) -> np.ndarray | None:
+        if self.disconnected:
+            return None
+        if self._pending is not None:
+            self._frame = self._pending.to_ndarray(format="bgr24")
+            self._pending = None
+        return self._frame
+
+    def preview(self, width: int, seen: str) -> tuple[str, np.ndarray | None]:
+        """The caller already displays this exact stream, frame and preview size."""
+        with self._lock:
+            if self.disconnected or not self.frames:
+                return "", None
+            tag = f"{self._generation}-{self.frames}-{width}"
+            return tag, None if tag == seen else self._image_locked()
 
     def alive(self) -> bool:
-        return bool(self._procs) and all(p.poll() is None for p in self._procs)
+        return not self.disconnected and bool(self._procs) and all(p.poll() is None for p in self._procs)
 
     def stop(self) -> None:
+        self.disconnected = True
         if getattr(self, "_sock", None):
             self._sock.close()
         for p in self._procs:

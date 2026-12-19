@@ -24,6 +24,13 @@
         android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
+        <activity android:name=".DisplayTestActivity"
+            android:permission="android.permission.DUMP"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.gamepilot.app.displaytest"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

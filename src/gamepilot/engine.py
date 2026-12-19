@@ -25,7 +25,8 @@ from . import daily
 from . import deadlines
 from . import packs
 from . import power as power_mod
-from . import vision
+from . import compat, vision
+from .recognition import Reader
 from .device.adb import Device, DeviceError, DeviceLocked
 from .device.stream import ScreenStream
 
@@ -94,7 +95,10 @@ class Engine:
     def __init__(self, pack: str, device_config: str | Path = ROOT / "config" / "device.yaml"):
         self.pack_dir = packs.pack_dir(pack)
         self.dev = Device.from_config(device_config)
+        if self.dev.direct and self.dev.virtual_display and compat.profile(ROOT) == "eco":
+            compat.configure(self.dev, "eco")
         self.stream: ScreenStream | None = None
+        self._scaled = (None, None)
         self.lock = threading.RLock()          # guards state shown to the UI
         self.dev_lock = threading.RLock()      # one thread talks to the tablet at a time
         self.log_lines: deque[dict] = deque(maxlen=400)
@@ -112,6 +116,7 @@ class Engine:
         self.probing = False                   # 正在做连接诊断（probe.py）：这时候不开跑，免得两边抢同一块后台屏幕
         self.handed_over = False               # 接管过、游戏还在手机屏幕上：面板显示「交还」
         self._ocr = None
+        self._ocr_eco = False
         self._shot_no = 0
         self._restarts = 0                     # 这一轮因为回不到主页强制重启过几次游戏（保底，见 _run_segment）
         self.popups_cleared = 0                # 关过几次全局弹窗（只增不减）
@@ -222,6 +227,8 @@ class Engine:
         with self.dev_lock:
             if self.stream and self.stream.alive():
                 return
+            if self.stream and self.dev.virtual_display and self.running():
+                raise DeviceError("后台画面流已断开，已停止本轮操作")
             if self.stream:
                 self.stream.stop()
                 self.stream = None
@@ -229,23 +236,52 @@ class Engine:
             if not self.dev.virtual_display:    # 虚拟屏不用平板自己的屏幕：不点亮它（半夜跑也不亮屏）
                 self.dev.wake()
             vd = self.dev.virtual_display
-            stream = ScreenStream(self.dev.serial, self.dev.width, self.dev.height, bit_rate=4_000_000,
-                                  max_fps=self.dev.stream_fps,
+            eco = compat.eco_enabled(self.dev)
+            stream = ScreenStream(self.dev.serial, self.dev.width, self.dev.height, bit_rate=2_000_000 if eco else 4_000_000,
+                                  max_fps=min(6, self.dev.stream_fps) if eco else self.dev.stream_fps,
                                   new_display=f"{vd['width']}x{vd['height']}/{vd['dpi']}" if vd else None,
                                   encoder=self.dev.video_encoder)
             stream.start()
             self.stream, self.dev.display = stream, stream.display_id
+            if vd:
+                self._guard = compat.FrameGuard()
+                self.dev.check_input = self._check_input
+                if not self.dev.display or self.dev.display < 0:
+                    self.release_device()
+                    raise DeviceError("未取得后台屏幕，已停止操作")
+                if self.dev.direct and not self.probing:
+                    info = compat.inspect(self.dev)
+                    self.log(f"后台屏幕 {vd['width']}×{vd['height']}，系统返回 {info}")
+                    if info.get("group") == 0:
+                        self.log("后台屏幕跟随主屏供电，保留亮屏解锁", "warn")
+                    if info.get("rotation", 0) != 0:
+                        self.release_device()
+                        raise DeviceError("后台屏幕发生旋转，已停止操作")
 
-    def release_device(self) -> None:
+    def _check_input(self):
+        stream = self.stream
+        if not stream or not stream.alive():
+            raise DeviceError("后台画面流已断开，已取消输入")
+        img, age = stream.latest()
+        if img is None:
+            raise DeviceError("后台还没有画面，已取消输入")
+        compat.check_size(self.dev.virtual_display, img.shape[1], img.shape[0])
+        self._guard.check(stream, age, self.dev, self.tasks.PACKAGE)
+
+    def release_device(self, *, restore_audio: bool = True) -> None:
         with self.dev_lock:
             if self.stream:
                 self.stream.stop()
                 self.stream = None
-            if self.dev.display is not None:
+            if restore_audio and self.dev.display is not None:
                 try:                    # 虚拟屏上是静音跑的：收场时把声音还回去，免得以后自己开游戏没声音
                     self.dev.mute_app(self.tasks.PACKAGE, False)
                 except (DeviceError, RuntimeError, OSError):
                     pass
+            self._scaled = (None, None)
+            if self._ocr is not None:
+                self._ocr.clear()
+            self.dev.check_input = None
             self.dev.display = None     # the virtual display (and the game on it) goes away with the stream
 
     @property
@@ -316,14 +352,20 @@ class Engine:
 
     def frame(self) -> np.ndarray:
         self.ensure_device()
-        img, _ = self.stream.latest()
+        img, age = self.stream.latest()
         vd = self.dev.virtual_display
         if vd:
             if img is None:     # nothing has been started on the virtual display yet
                 return np.zeros((self.dev.height, self.dev.width, 3), np.uint8)
-            if img.shape[:2] == (vd["height"], vd["width"]):
-                # packs are written for width x height; cubic keeps small digits readable (linear does not)
-                img = cv2.resize(img, (self.dev.width, self.dev.height), interpolation=cv2.INTER_CUBIC)
+            compat.check_size(vd, img.shape[1], img.shape[0])
+            if self.running() and not self.probing:
+                self._guard.check(self.stream, age, self.dev, self.tasks.PACKAGE)
+            # ScreenStream replaces an ndarray on each new frame. Reuse only that exact object.
+            source, scaled = self._scaled
+            if source is not img:
+                scaled = cv2.resize(img, (self.dev.width, self.dev.height), interpolation=cv2.INTER_CUBIC)
+                self._scaled = (img, scaled)
+            return scaled
         return img
 
     # ---- reporting --------------------------------------------------
@@ -590,24 +632,26 @@ class Engine:
             self.check_stop()
             time.sleep(0.4)
 
-    def ocr_text(self, roi: tuple[int, int, int, int], frame: np.ndarray | None = None) -> str:
-        """Read the text inside a screen area (OCR = optical character recognition)."""
+    def _reader(self) -> Reader:
         if self._ocr is None:
             from rapidocr_onnxruntime import RapidOCR
-            self._ocr = RapidOCR()
+            self._ocr_eco = compat.eco_enabled(self.dev)
+            opts = {"intra_op_num_threads": 3, "inter_op_num_threads": 1} if self._ocr_eco else {}
+            self._ocr = Reader(RapidOCR(**opts))
+        return self._ocr
+
+    def ocr_text(self, roi: tuple[int, int, int, int], frame: np.ndarray | None = None) -> str:
+        """Read the text inside a screen area (OCR = optical character recognition)."""
         frame = self.settled_frame() if frame is None else frame
         x, y, w, h = roi
-        crop = cv2.resize(frame[y:y + h, x:x + w], None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-        result, _ = self._ocr(crop)
+        result = self._reader().read(frame[y:y + h, x:x + w], enlarge=True)
         return " ".join(r[1] for r in result) if result else ""
 
     def ocr_boxes(self, roi: tuple[int, int, int, int], frame: np.ndarray | None = None) -> list[tuple[str, int, int]]:
         """Each piece of text found in the area, with the screen position of its centre."""
-        if self._ocr is None:
-            self.ocr_text((0, 0, 8, 8), frame)          # loads the OCR model
         frame = self.settled_frame() if frame is None else frame
         x, y, w, h = roi
-        result, _ = self._ocr(frame[y:y + h, x:x + w])
+        result = self._reader().read(frame[y:y + h, x:x + w])
         return [(text, x + int(sum(p[0] for p in box) / 4), y + int(sum(p[1] for p in box) / 4))
                 for box, text, _ in (result or [])]
 
@@ -622,15 +666,8 @@ class Engine:
         at the size they are: the text finder normally enlarges a picture until its short side is 736 px,
         which makes a thin strip cost half as much as the whole screen.
         """
-        if self._ocr is None:
-            self.ocr_text((0, 0, 8, 8), frame)          # loads the OCR model
         frame = self.settled_frame() if frame is None else frame
-        det = self._ocr.text_det
-        usual, det.limit_side_len = det.limit_side_len, self.SPOTS_MIN_SIDE
-        try:
-            result, _ = self._ocr(self.stack_crops(frame, rois))
-        finally:
-            det.limit_side_len = usual
+        result = self._reader().read(self.stack_crops(frame, rois), short_side=self.SPOTS_MIN_SIDE)
         return " ".join(r[1] for r in result) if result else ""
 
     def read_counts(self, items: list[dict], frame: np.ndarray) -> dict[str, str]:
@@ -641,8 +678,6 @@ class Engine:
         self.count_lefts: dict[str, int] = {}
         if not items:
             return {}
-        if self._ocr is None:
-            self.ocr_text((0, 0, 8, 8), frame)          # loads the OCR model
         h0, w0 = frame.shape[:2]
         bands, y = [], 0
         for it in items:
@@ -661,7 +696,7 @@ class Engine:
                     found[i] = [(l - items[i]["num"][0], r - items[i]["num"][0], t) for l, r, t in g]
         by_bar = set(found)
         if len(by_bar) < len(items):
-            result, _ = self._ocr(self.stack_crops(frame, [it["num"] for it in items]))
+            result = self._reader().read(self.stack_crops(frame, [it["num"] for it in items]))
             for box, text, _ in result or []:
                 cy = sum(p[1] for p in box) / 4
                 i = next((i for i, (t, b) in enumerate(bands) if t - 6 <= cy < b + 6), None)
@@ -689,7 +724,7 @@ class Engine:
         """一条顶栏里的几串数字，从左到右；每串是几块 (左, 右, 字)，坐标是整幅画面的 x。
         只留带数字或「/」「~」的块（图标、「+」认出来的字不要）；左右隔不到 join 像素的算同一串（「33」「/」「180」）。"""
         x, y, w, h = bar
-        result, _ = self._ocr(frame[max(0, y):y + h, max(0, x):x + w])
+        result = self._reader().read(frame[max(0, y):y + h, max(0, x):x + w])
         spans = sorted((min(p[0] for p in box) + x, max(p[0] for p in box) + x, text) for box, text, _ in result or []
                        if re.search(r"[\d/~]", text))
         groups: list[list] = []
@@ -947,6 +982,10 @@ class Engine:
 
     # ---- running ----------------------------------------------------
     def start(self, segment_ids: list[str], *, managed_power: bool = False, label: str = "", slot: str = "") -> bool:
+        with self.lock:
+            return self._start_locked(segment_ids, managed_power, label, slot)
+
+    def _start_locked(self, segment_ids, managed_power, label, slot):
         if (self._thread and self._thread.is_alive()) or self.probing:
             return False
         self._stop.clear()
@@ -1077,11 +1116,17 @@ class Engine:
                 self.log(f"解锁失败的通知没发出去：{x}", "warn")
         except (DeviceError, RuntimeError, OSError) as e:
             final = "incomplete"
+            with self.lock:
+                for seg in self.segments:
+                    if seg["status"] in ("pending", "running"):
+                        seg["status"], seg["detail"] = "failed", str(e)
             self.log(f"设备出错：{e}", "error")
         except Exception as e:                       # 兜底：后台线程崩了也要把状态收回来，不能一直显示「运行中」
             final = "incomplete"
             self.log(f"程序出错：{type(e).__name__}: {e}", "error")
         finally:
+            if self._ocr is not None:
+                self._ocr.clear()
             if not managed_power:
                 end_msg = power_mod.manager.finish_task(self.game_title, allow_sleep=False)
                 if end_msg:

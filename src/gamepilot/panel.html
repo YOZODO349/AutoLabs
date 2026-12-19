@@ -281,6 +281,10 @@ ul.segl details[open] > summary::after { rotate: 90deg; }
 .count-card .dia-row { border-top: 0; }
 .timed-sw { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; cursor: pointer; }
 #share-dialog { width: min(520px, calc(100vw - 24px)); }
+#display-profile { width: 100%; font: inherit; font-size: 14px; padding: 9px; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; }
+#display-dialog .row { flex-wrap: wrap; }
+#display-result small { color: var(--muted); }
 #probe-dialog { width: min(520px, calc(100vw - 24px)); }
 #probe-body { margin: 6px 0 14px; font-size: 13.5px; }
 /* ---------- 游戏包（应用内下载 / 更新）---------- */
@@ -963,6 +967,18 @@ dialog.sheet:not([open]) { display: none; }
   <p id="packs-msg" role="status" aria-live="polite" hidden></p>
   <div class="row"><button type="button" id="packs-check" class="small">检查更新</button><span class="pk-spacer"></span><button type="button" id="packs-close">关闭</button></div>
 </dialog>
+<dialog id="display-dialog" aria-labelledby="display-title" style="width:min(480px, calc(100vw - 24px))">
+  <h3 id="display-title">后台屏幕与兼容性</h3>
+  <p id="display-current"></p>
+  <select id="display-profile" aria-label="选择待测档位">
+    <option value="standard">标准 · 1920 × 1200 · 10 帧/秒</option>
+    <option value="eco">节能（实验）· 1280 × 800 · 6 帧/秒</option>
+  </select>
+  <p style="font-size:13px;color:var(--muted);margin-top:10px">手机卡顿可先试节能档。只在测试页点五个位置，不启动游戏。节能档可能影响小字识别和接管后的画面大小。</p>
+  <div id="display-result" role="status" style="font-size:14px;line-height:1.6"></div>
+  <div class="row" style="margin:16px 0"><button id="display-light">亮屏自测</button><button id="display-dark">熄屏自测</button></div>
+  <div class="row"><button id="display-close">关闭</button><button class="primary" id="display-apply">使用所选档位</button></div>
+</dialog>
 <dialog id="probe-dialog" aria-labelledby="probe-title">
   <h3 id="probe-title">连接诊断</h3>
   <div id="probe-body"></div>
@@ -1120,6 +1136,7 @@ dialog.sheet:not([open]) { display: none; }
         <section class="group" aria-labelledby="sg-run" id="sg-run-box"><h3 id="sg-run">运行</h3>
           <button type="button" class="srow" id="opt-open"><span class="t">运行选项</span></button>
           <button type="button" class="srow" id="pwr-open"><span class="t">静音值守</span></button>
+          <button type="button" class="srow" id="display-open" hidden><span class="t">后台屏幕与兼容性</span></button>
           <button type="button" class="srow" id="probe-open"><span class="t">连接诊断</span></button>
         </section>
         <section class="group" aria-labelledby="sg-keep"><h3 id="sg-keep">历史记录</h3>
@@ -1359,9 +1376,11 @@ function shotsHTML(list, live = false) {
 
 let lastStatus = "", panelRev = 0;
 function render(st) {
+  $("display-open").hidden = !st.display_test;
   // 页面文件换了（推了新版面板 / 更新了程序）：没在编辑、没开对话框时自己重新加载，手机 App 里的网页不会自己刷新
   if (!panelRev) panelRev = st.panel_rev || 0;
   else if (st.panel_rev && st.panel_rev !== panelRev && !planDirty && !document.querySelector("dialog[open]")) { location.reload(); return; }
+  if (lastState && st.game_id !== lastState.game_id) clearPreview();
   if (lastStatus && st.status !== lastStatus) setTimeout(loadDay, 300);   // a run started or ended: refresh the overview now
   lastStatus = st.status;
   lastState = st;
@@ -1383,7 +1402,7 @@ function render(st) {
   const reachable = d.connected || d.asleep;   // asleep = we turned the screen off after a run; starting wakes it
   renderHdrState(st, reachable);
   $("opt-open").hidden = !freeOpts().length;
-  $("sg-run-box").hidden = $("opt-open").hidden && $("pwr-open").hidden;
+  $("sg-run-box").hidden = $("opt-open").hidden && $("pwr-open").hidden && $("display-open").hidden;
   renderActbar(st, reachable);
   renderPause(st);
   renderVer(st);
@@ -1636,7 +1655,7 @@ $("game-list").addEventListener("click", async e => {
   // 换游戏：先把按钮和左栏换成新游戏（不等后台），再丢掉换之前发出、晚回来的旧游戏数据（gameGen），最后立刻拉新数据
   const g = lastState?.games?.find(x => x.id === id);
   const back = { name: $("game-name").textContent, ico: $("game-ico").innerHTML, color: $("game-btn").style.getPropertyValue("--g") };
-  gameGen++; wantGame = id;
+  gameGen++; wantGame = id; clearPreview();
   $("game-name").textContent = g?.name || id; $("game-ico").innerHTML = gameIcon(g); $("game-btn").style.setProperty("--g", g?.cart?.color || "");
   $("game-btn").disabled = true;
   for (const box of ["today", "plan", "sched"]) $(box).innerHTML = '<p class="today-empty">读取中…</p>';
@@ -2547,6 +2566,47 @@ $("scheme-seg").addEventListener("click", e => {
 });
 $("guide-open2").onclick = () => guideOpen(false);
 // ---- 连接诊断（用户 2026-12-13，学 cherrytale-auto 的 probe）：连得上、看得见、认得出字；只读，不点击游戏
+let displayData;
+function showDisplay() {
+  const key = $("display-profile").value;
+  $("display-current").textContent = "当前使用" + (displayData.profile === "eco" ? "节能档" : "标准档");
+  $("display-result").innerHTML = ["light", "dark"].map(mode => {
+    const t = displayData.tests[key + "-" + mode], label = mode === "light" ? "亮屏" : "熄屏";
+    if (!t) return `<p>${label} · 未验证</p>`;
+    const g = t.display.group, group = g == null ? "显示组未知" : g === 0 ? "跟随主屏供电" : "独立显示组 " + g;
+    const locked = t.before?.[1] === "true" ? "已锁屏" : t.before?.[1] === "false" ? "未锁屏" : "锁屏状态未知";
+    return `<p><b>${label} · ${t.ok ? "通过" : "未通过"} · ${t.hits}/5</b><br>${esc(t.message)}<br><small>${esc(group)} · ${locked} · ${esc(new Date(t.at * 1000).toLocaleString())}</small></p>`;
+  }).join("") + "<small>定时任务仍会按原设置唤醒解锁。</small>";
+  if (key === "eco" && !displayData.tests["eco-light"]?.ok)
+    $("display-result").innerHTML += "<p>通过亮屏自测后即可启用节能档。</p>";
+  $("display-apply").disabled = key === displayData.profile || (key === "eco" && !displayData.tests["eco-light"]?.ok);
+}
+$("display-open").onclick = async () => {
+  try {
+    const r = await fetchT("/api/display", 5000);
+    if (!r.ok) throw Error();
+    displayData = await r.json();
+    $("display-profile").value = displayData.profile;
+    showDisplay();
+    $("display-dialog").showModal();
+  } catch { toast("暂时无法读取后台屏幕设置"); }
+};
+$("display-profile").onchange = showDisplay;
+$("display-close").onclick = () => $("display-dialog").close();
+for (const action of ["light", "dark", "apply"]) $("display-" + action).onclick = async () => {
+  if (action === "dark" && !confirm("测试会暂时熄屏，可能触发锁屏。结束后会点亮屏幕，请自行解锁。继续吗？")) return;
+  const controls = $("display-dialog").querySelectorAll("select, button");
+  controls.forEach(el => el.disabled = true);
+  $("display-result").textContent = action === "apply" ? "正在保存…" : "正在检查后台画面和五个点击位置…";
+  try {
+    const r = await fetchT("/api/display", 90000, {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({action, profile:$("display-profile").value})});
+    const d = await r.json();
+    if (r.ok) displayData = d;
+    else toast(d.detail || "操作失败");
+  } catch { toast("连接中断，稍后重新打开查看结果"); }
+  finally { controls.forEach(el => el.disabled = false); showDisplay(); }
+};
 function probeShow(res) {
   $("probe-body").innerHTML = !res ? `<p class="wait">${esc(lastState?.game || "")} 还没有诊断过。</p>`
     : res.items.map(i => `<div class="pi${i.ok ? "" : " bad"}"><b>${i.ok ? "✓" : "✗"}</b><span>${esc(i.name)}<small>${esc(i.detail)}</small></span></div>`).join("");
@@ -2626,8 +2686,17 @@ function savePV() { try { localStorage.setItem("gp-preview", JSON.stringify(PV))
 $("pv-on").onchange = e => { PV.on = e.target.checked; savePV(); };
 $("pv-w").addEventListener("click", e => { const v = +e.target.closest("[data-v]")?.dataset.v; if (v) { PV.w = v; savePV(); } });
 $("pv-fps").addEventListener("click", e => { const v = +e.target.closest("[data-v]")?.dataset.v; if (v) { PV.fps = v; savePV(); } });
-let pvTimer = 0, pvBusy = false, pvUrl = "";
-function pvWanted() { return PV.on && curView === "home" && !document.hidden && running; }
+let pvTimer = 0, pvBusy = false, pvUrl = "", pvTag = "", pvGeneration = 0;
+function clearPreview() {
+  ++pvGeneration;
+  pvTag = "";
+  if (pvUrl) {
+    $("pv-img").removeAttribute("src");
+    URL.revokeObjectURL(pvUrl);
+    pvUrl = "";
+  }
+}
+function pvWanted() { return PV.on && curView === "home" && !document.hidden && running && !lostAt; }
 function pvTick() {
   $("preview").hidden = !PV.on || !running;   // 没在跑时不占地方（原来待机时首页上半屏是一块黑的）
   const live = pvWanted();
@@ -2635,7 +2704,7 @@ function pvTick() {
   $("pv-state").classList.toggle("live", live);
   if (!live) {
     clearTimeout(pvTimer); pvTimer = 0;
-    if (pvUrl && !running) { $("pv-img").removeAttribute("src"); URL.revokeObjectURL(pvUrl); pvUrl = ""; }
+    if (pvUrl || pvBusy) clearPreview();
     return;
   }
   if (!pvTimer && !pvBusy) pvFetch();
@@ -2644,15 +2713,23 @@ async function pvFetch() {
   pvTimer = 0;
   if (!pvWanted()) return;
   pvBusy = true;
-  const t0 = performance.now();
+  const t0 = performance.now(), generation = pvGeneration, width = PV.w, game = gameGen;
+  const current = () => pvWanted() && generation === pvGeneration && width === PV.w && game === gameGen;
   try {
-    const r = await fetchT(`/api/frame.jpg?w=${PV.w}`, 5000);
-    if (r.status === 200 && pvWanted()) {
-      const url = URL.createObjectURL(await r.blob()), old = pvUrl;
-      $("pv-img").src = pvUrl = url;
-      if (old) URL.revokeObjectURL(old);
-    }
-  } catch {}
+    const r = await fetchT(`/api/frame.jpg?w=${PV.w}`, 5000, {
+      headers: pvTag ? { "X-Preview-Frame": pvTag } : {}
+    });
+    const tag = r.headers.get("X-Preview-Frame") || "";
+    if (r.status === 200 && current()) {
+      const blob = await r.blob();
+      if (current()) {
+        const old = pvUrl;
+        $("pv-img").src = pvUrl = URL.createObjectURL(blob);
+        pvTag = tag;
+        if (old) URL.revokeObjectURL(old);
+      }
+    } else if (current() && !(r.status === 204 && tag && tag === pvTag)) clearPreview();
+  } catch { if (current()) clearPreview(); }
   pvBusy = false;
   if (pvWanted()) pvTimer = setTimeout(pvFetch, Math.max(50, 1000 / PV.fps - (performance.now() - t0)));
 }
@@ -2712,6 +2789,9 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) load
 let lostAt = 0, pollReq = 0, pollTimer = 0;
 async function poll() {
   clearTimeout(pollTimer);
+  // Android schedules and the foreground service run independently of the WebView.
+  // Desktop still needs its heartbeat while minimized, otherwise it exits after ten minutes.
+  if (document.hidden && lastState?.mobile) return;
   const my = ++pollReq, gen = gameGen, revision = arrRevision;
   try {
     const st = await (await fetchT("/api/state")).json();
@@ -2722,11 +2802,23 @@ async function poll() {
   } catch {
     if (my !== pollReq) return;
     lostAt ||= Date.now();
+    clearPreview();
     $("st-title").textContent = "后台已断开"; $("st-title").className = "s-failed";
     $("st-msg").textContent = "请从桌面重新打开";
   }
   pollTimer = setTimeout(poll, lostAt || quietWaitingNow ? 3000 : wantGame ? 150 : 700);
 }
+document.addEventListener("visibilitychange", () => {
+  if (!lastState?.mobile) return;
+  if (document.hidden) {
+    ++pollReq;
+    clearTimeout(pollTimer);
+    clearTimeout(envTimer);
+  } else {
+    poll();
+    if (!$("v-sched").hidden) loadEnv();
+  }
+});
 $("run-now").addEventListener("click", e => {
   const b = e.target.closest("[data-fold]");
   if (!b) return;

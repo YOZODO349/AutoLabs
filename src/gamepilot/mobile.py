@@ -80,7 +80,7 @@ def load_fired() -> dict:
 
 def wait_idle(limit_s: float) -> bool:
     end = time.monotonic() + limit_s
-    while panel.engine.running():
+    while panel.engine.running() or panel.engine.probing:
         if time.monotonic() > end:
             return False
         time.sleep(5)

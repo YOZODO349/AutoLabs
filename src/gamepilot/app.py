@@ -24,14 +24,14 @@ from pathlib import Path
 import cv2
 import uvicorn
 import yaml
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import daily
 from . import deadlines
-from . import envcheck
+from . import compat, envcheck
 from . import packs as packs_mod
 from . import probe as probe_mod
 from . import unlock as unlock_mod
@@ -155,6 +155,11 @@ def keeper() -> None:
         idle = time.monotonic() - last_seen
         if engine.probing:          # 连接诊断正用着后台屏幕：这里别按「没在跑」把它收掉（真机 2026-12-13：游戏被开到了手机自己的屏幕上）
             time.sleep(1)
+            continue
+        # The task owns its stream and performs its own checks. These three shell
+        # queries only populate the panel, so skip them when the mobile UI is away.
+        if MOBILE and idle > IDLE_RELEASE_S and engine.running():
+            time.sleep(4)
             continue
         if not engine.running() and power_mod.manager.is_quiet_waiting():
             engine.release_device()
@@ -280,6 +285,7 @@ def state():
             "power": power_mod.manager.light_status(), "mobile": MOBILE, "mode": daily.load_mode(game_id, ROOT),
             "timed": timed_plan(), "oneshot": daily.planned(game_id, ROOT, engine.flow, [daily.manual_slot(engine.flow)])[0]["segments"], "preset_counts": sorted(daily.presets(engine.flow)), "max_slots": daily.MAX_SLOTS,
             "virtual_display": bool(engine.dev.virtual_display),
+            "display_test": bool(engine.dev.direct and engine.dev.virtual_display),
             "shot_spec": [{"id": it["id"], "name": it["name"]} for it in getattr(engine.tasks, "STATUS_SHOTS", [])],
             "deadlines": game_deadlines(),
             "device_word": "手机" if engine.dev.direct else "平板",
@@ -361,8 +367,8 @@ def release_device():
 def switch_game(req: GameRequest):
     """Pick which game's pack the panel is running. Only while nothing is running."""
     global engine, game_id
-    if engine.running():
-        return JSONResponse({"ok": False, "error": "正在运行，先停止再换游戏"}, status_code=409)
+    if engine.running() or engine.probing:
+        return JSONResponse({"ok": False, "error": "正在运行或诊断，稍后再换游戏"}, status_code=409)
     if req.id not in {g["id"] for g in GAMES}:
         return JSONResponse({"ok": False, "error": "没有这个游戏"}, status_code=400)
     if req.id != game_id:
@@ -595,19 +601,22 @@ def save_mode(req: ModeRequest):
 
 
 @app.get("/api/frame.jpg")
-def frame_preview(w: int = 854):
+def frame_preview(w: int = 854, x_preview_frame: str = Header(default="")):
     """面板「实时画面」小窗（用户 2026-12-11：学 MaaEnd，设置里开关，默认关）。只在玩家自己的设备上显示他自己正在跑的
     游戏，不存盘、不外传。引擎本来就在解码这路画面，这里只缩小 + 压 JPEG（每张几毫秒）；面板按设置每秒问 1–5 次，
-    页面不在前台、不在首页、没在运行都不问。204＝现在没有画面。"""
+    页面不在前台、不在首页、没在运行都不问。204 携带原标记表示同一帧，空标记表示没有画面。"""
     stream = engine.stream
-    img = stream.latest()[0] if stream else None
-    if img is None:
-        return Response(status_code=204)
     w = 1280 if w >= 1280 else 854 if w >= 854 else 640
+    tag, img = stream.preview(w, x_preview_frame) if stream else ("", None)
+    headers = {"Cache-Control": "no-store", "X-Preview-Frame": tag}
+    if img is None:
+        return Response(status_code=204, headers=headers)
     h = round(img.shape[0] * w / img.shape[1])
     small = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
     ok, jpg = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 70])
-    return Response(jpg.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    if not ok or stream is not engine.stream or stream.disconnected:
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    return Response(jpg.tobytes(), media_type="image/jpeg", headers=headers)
 
 
 def _env_shell(cmd: str) -> str:
@@ -669,7 +678,7 @@ def unlock_test():
     global _unlock_test
     if not engine.dev.direct:
         return JSONResponse({"ok": False, "error": "只有手机上能测"}, status_code=400)
-    if engine.running():
+    if engine.running() or engine.probing:
         return JSONResponse({"ok": False, "error": unlock_mod.MESSAGES["busy"]}, status_code=409)
     res = unlock_mod.self_test(_env_shell)
     _unlock_test = {"at": time.time(), "ok": res.unlocked, "message": res.message}
@@ -697,13 +706,62 @@ def probe_run():
         return JSONResponse({"ok": False, "error": f"游戏正接管在{eng.dev_word}屏幕上，先点「交还」再诊断"}, status_code=409)
     if not _probe_lock.acquire(blocking=False):
         return JSONResponse({"ok": False, "error": "正在诊断，稍等"}, status_code=409)
-    eng.probing = True
+    with eng.lock:
+        if eng.running() or eng is not engine:
+            _probe_lock.release()
+            return JSONResponse({"ok": False, "error": "设备正在使用"}, status_code=409)
+        eng.probing = True
     try:
         res = probe_mod.run(eng, ROOT)
     finally:
         eng.probing = False
         _probe_lock.release()
     return {"ok": True, "result": res}
+
+
+@app.get("/api/display")
+def display_status():
+    return {"profile": compat.profile(ROOT), "tests": compat.read_json(ROOT / "runs/display-test.json")}
+
+
+class DisplayRequest(BaseModel):
+    profile: str
+    action: str
+
+
+@app.post("/api/display")
+def display_action(req: DisplayRequest):
+    eng = engine
+    if req.profile not in compat.PROFILES or req.action not in ("light", "dark", "apply"):
+        raise HTTPException(400, "不支持的测试或档位")
+    if not eng.dev.direct or not eng.dev.virtual_display:
+        raise HTTPException(400, "仅支持手机后台模式")
+    if not _probe_lock.acquire(blocking=False):
+        raise HTTPException(409, "正在诊断，稍后再试")
+    try:
+        with eng.lock:
+            if eng is not engine or eng.running() or eng.handed_over or eng.probing:
+                raise HTTPException(409, "请等运行、接管或诊断结束再试")
+            eng.probing = True
+        try:
+            with eng.dev_lock:
+                if req.action == "apply":
+                    if req.profile == "eco" and not display_status()["tests"].get("eco-light", {}).get("ok"):
+                        raise HTTPException(409, "请先通过节能档的亮屏自测")
+                    eng.release_device()
+                    compat.save(ROOT / "config/display.json", {"profile": req.profile})
+                else:
+                    compat.configure(eng.dev, req.profile)
+                    compat.run(eng, ROOT, req.action == "dark")
+                return display_status()
+        finally:
+            effective = compat.profile(ROOT)
+            compat.configure(eng.dev, effective)
+            if eng._ocr_eco != (effective == "eco"):
+                eng._ocr = None
+            eng.probing = False
+    finally:
+        _probe_lock.release()
 
 
 class PauseRequest(BaseModel):
