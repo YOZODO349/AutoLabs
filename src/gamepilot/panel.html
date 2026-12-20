@@ -608,6 +608,7 @@ li.skip .irow .when { color: var(--faint); }
 .item-opts .arr-one { padding: 10px 12px; }
 .item-opts .opt-line { display: flex; gap: 8px; align-items: center; padding: 9px 12px; font-size: 13.5px; cursor: pointer; }
 .opt-text { display: grid; gap: 4px; padding: 9px 12px; font-size: 13.5px; }
+.opt-text > span { display: flex; align-items: center; justify-content: space-between; }
 .opt-text input { font: inherit; font-size: 13.5px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); min-width: 0; }
 .opt-text small { font-size: 12px; color: var(--muted); }
 /* 游戏包可用 cards 为单选项提供独立图卡，仍走原有的选项保存逻辑。 */
@@ -1224,12 +1225,24 @@ function toast(msg) {
   $("toast").textContent = msg;
   toastTimer = setTimeout(() => $("toast").textContent = "", 6000);
 }
+// Keep configuration requests bound to the game visible when the edit was made.
+let viewGame = "";
+function forGame(url, id = lastState?.game_id) {
+  return id ? url + (url.includes("?") ? "&" : "?") + "game=" + encodeURIComponent(id) : url;
+}
+const runPosts = new Set(["/api/start", "/api/stop", "/api/resume", "/api/pending/clear", "/api/takeover", "/api/giveback"]);
+const gamePosts = new Set([...runPosts, "/api/options", "/api/items", "/api/plan", "/api/mode", "/api/history/delete"]);
 async function post(url, body) {
+  const gen = gameGen, scoped = gamePosts.has(url), id = lastState?.game_id;
+  if (scoped && !lastState) return null;
+  if (runPosts.has(url) && (wantGame || lastState.background)) return null;
   if ((url === "/api/start" || url === "/api/game") && !await flushArr()) return null;
+  if (scoped) url = forGame(url, id);
   try {
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
+    if (scoped && (gen !== gameGen || id !== lastState?.game_id)) return null;
     if (!r.ok) toast(d.error || `请求失败（${r.status}）`);
     return r.ok ? d : null;
   } catch { toast("后台已断开，请从桌面重新打开"); return null; }
@@ -1415,12 +1428,12 @@ function render(st) {
   if (lastStatus && st.status !== lastStatus) setTimeout(loadDay, 300);   // a run started or ended: refresh the overview now
   lastStatus = st.status;
   lastState = st;
-  running = st.status === "running";
+  running = st.status === "running" || !!st.background;
   document.documentElement.classList.toggle("is-running", running);
   renderGames(st.games || [], st.game_id || "", st.pack_updates || 0);
   renderClock(st);
   lastSpec = st.options_spec || []; lastOptions = { ...st.options, ...arrPending };
-  $("opt-open").disabled = running;
+  $("opt-open").disabled = running && !st.background;
   renderPowerButton(st.power);
   const d = st.device;
   DEV = st.device_word || "平板";
@@ -1451,11 +1464,11 @@ function render(st) {
   $("bar").firstElementChild.style.width = idle ? "0" : `${(finished / steps.length) * 100}%`;
   $("bar").className = "bar " + ({ done: "done", incomplete: "bad", stopped: "bad" }[st.status] || "");
   $("st-count").textContent = idle ? "" : `${finished} / ${steps.length} 步`;
-  $("st-title").textContent = TITLE[st.status];
+  $("st-title").textContent = st.background ? "查看配置" : TITLE[st.status];
   $("st-title").className = "s-" + ({ done: "done", incomplete: "failed", stopped: "stopped", running: "running" }[st.status] || "pending");
   const secs = st.started_at ? Math.round((st.finished_at || st.now) - st.started_at) : 0;
   const took = `用时 ${Math.floor(secs / 60)} 分 ${secs % 60} 秒`;
-  $("st-msg").textContent = st.status === "idle" ? ""
+  $("st-msg").textContent = st.background ? `${st.background.name} 正在运行` : st.status === "idle" ? ""
     : (running ? `${st.message} · ${took}` : took);
   $("st-msg").title = $("st-msg").textContent;
   document.title = (st.status === "idle" ? "" : `${TITLE[st.status]}${running ? ` ${finished}/${steps.length}` : ""} · `)
@@ -1613,8 +1626,8 @@ function renderGames(games, id, updates = 0) {
   $("game-name").textContent = g?.name || "选择游戏";
   $("game-ico").innerHTML = gameIcon(g);
   $("game-btn").style.setProperty("--g", g?.cart?.color || "");
-  $("game-btn").disabled = running;
-  $("game-btn").title = running ? "运行中不能切换" : "切换游戏";
+  $("game-btn").disabled = false;
+  $("game-btn").title = running ? "切换游戏配置" : "切换游戏";
   $("game-list").innerHTML = games.map(x => {
     const meta = [x.logins ? `每天 ${x.logins} 次` : "", x.day_reset_hour != null ? `${String(x.day_reset_hour).padStart(2, "0")}:00 换日` : ""].filter(Boolean).join(" · ");
     return `<button type="button" class="gm-item" data-game="${esc(x.id)}" aria-current="${x.id === id}" style="--g:${esc(x.cart?.color || "")}">
@@ -1675,14 +1688,18 @@ $("game-list").addEventListener("click", async e => {
   if (e.target.closest("[data-packs]")) { menuClose(); packsOpen(); return; }
   const id = e.target.closest("[data-game]")?.dataset.game;
   if (!id) return;
-  $("game-menu").hidePopover();
-  if (id === lastState?.game_id) return;
+  menuClose();
+  await selectGame(id);
+});
+async function selectGame(id) {
+  if (!lastState || wantGame || id === lastState.game_id) return;
   const unsaved = unsavedTimes();
   if (unsaved.length) {
     const how = await askUnsaved(unsaved);
     if (how === "cancel") return;
     if (how === "save") for (const u of unsaved) if (!await saveTime(u.slot, u.time)) return;
   }
+  if (!await flushArr()) return;
   // 换游戏：先把按钮和左栏换成新游戏（不等后台），再丢掉换之前发出、晚回来的旧游戏数据（gameGen），最后立刻拉新数据
   const g = lastState?.games?.find(x => x.id === id);
   const back = { name: $("game-name").textContent, ico: $("game-ico").innerHTML, color: $("game-btn").style.getPropertyValue("--g") };
@@ -1691,7 +1708,7 @@ $("game-list").addEventListener("click", async e => {
   $("game-btn").disabled = true;
   for (const box of ["today", "plan", "sched"]) $(box).innerHTML = '<p class="today-empty">读取中…</p>';
   $("run-now").hidden = true;
-  const ok = await post("/api/game", { id });
+  const ok = await post("/api/game", { id, configure: true });
   $("game-btn").disabled = false;
   gamesKey = "";
   if (!ok) {
@@ -1699,13 +1716,16 @@ $("game-list").addEventListener("click", async e => {
     $("game-name").textContent = back.name; $("game-ico").innerHTML = back.ico; $("game-btn").style.setProperty("--g", back.color);
     dayKey = ""; planKey = ""; rerender(); loadDay(); return;
   }
+  viewGame = ok.view_only ? id : "";
   opened.clear(); catOpen.clear();
   lastLogKey = ""; flowKey = "";   // force a full redraw for the new game
   planDirty = false; planKey = ""; schedKey = "";
   viewDay = ""; dayKey = ""; dayData = null; openDetails.clear(); itemsFold.clear();
   lastState = null;   // nothing may redraw from the old game's state any more
+  if (viewGame && curView === "home") showView("tasks");
   poll(); loadDay(); loadKeep();
-});
+  return true;
+}
 
 // ---- 亮 / 暗：默认跟系统；设置页「主题」可选浅色 / 深色（存 gp-scheme） ----
 const schemeMeta = document.querySelector('meta[name="color-scheme"]'), sysDark = matchMedia("(prefers-color-scheme: dark)");
@@ -1747,12 +1767,12 @@ $("opt-save").onclick = async () => {
   for (const el of $("opt-fields").querySelectorAll("[data-id]"))
     values[el.dataset.id] = el.type === "checkbox" ? el.checked
       : el.type === "number" ? Number(el.value) : el.value;
-  const r = await fetch("/api/options", { method: "POST", headers: { "Content-Type": "application/json" },
+  const r = await fetch(forGame("/api/options"), { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ values }) });
   const d = await r.json();
   $("opt-msg").textContent = r.ok ? "已保存" : (d.error || "保存失败");
   $("opt-msg").className = r.ok ? "s-done" : "s-failed";
-  if (r.ok) lastOptions = d.options;
+  if (r.ok && lastState) { lastState.options = d.options; lastOptions = d.options; }
 };
 
 // ---- quiet standby / power dialog ----
@@ -2054,8 +2074,13 @@ function manualOpts(st) {     // 手动模式才有的选项（欲神：手动�
   return `<article class="slot">${opts.map(o => `<label class="opt-line" style="padding:12px 14px"><input type="checkbox" data-opt-bool="${esc(o.id)}" ${lastOptions[o.id] ? "checked" : ""}>${esc(o.name)}</label>`).join("")}</article>`;
 }
 async function saveOpt(id, value) {
-  const d = await post("/api/options", { values: { [id]: value } });
-  if (d) { lastOptions = d.options; planKey = ""; rerender(); }
+  const d = await post("/api/options", value === undefined ? { values: {}, restore: id } : { values: { [id]: value } });
+  if (d && lastState) {
+    arrRevision++;
+    lastState.options[id] = d.options[id];
+    planKey = "";
+    rerender();
+  }
 }
 function arrItem() {     // 选关卡片所在的那一项任务（樱境「降临 › 扫降临」）
   const id = arrSpec()?.id;
@@ -2123,6 +2148,9 @@ document.addEventListener("click", e => {
   const b = e.target.closest("button");
   if (!b || !b.closest("#plan, #item-sheet, #arr-more")) return;
   if (b.id === "arr-change") openArr();
+  else if (b.dataset.restore) {
+    if (!b.closest(".opt-text").querySelector("input").value) saveOpt(b.dataset.restore);
+  }
   else if (b.dataset.optPick) saveOpt(b.dataset.optPick, b.dataset.val);
   else if (b.dataset.dia) {
     const o = lastSpec.find(x => x.id === b.dataset.dia), v = Number(lastOptions[o.id] ?? o.default ?? 0);
@@ -2186,7 +2214,9 @@ function optCtl(id) {      // 小项的选项：plan＝选关卡片，int＝加�
       `<button type="button" role="radio" data-opt-pick="${esc(o.id)}" data-val="${esc(id)}" aria-checked="${id === cur}" aria-label="${esc(label)}" title="${esc(label)}">${
         o.icons?.[id] ? `<img src="${artUrl(o.icons[id])}" alt="">` : esc(o.labels?.[id] ?? label)}</button>`).join("")}</div>`).join("")}</div>`;
   }
-  return `<label class="opt-text"><span>${esc(o.name)}</span><input type="text" data-opt-text="${esc(o.id)}" value="${esc(v ?? "")}" placeholder="${esc(o.placeholder || "")}" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false">${o.help ? `<small>${esc(o.help)}</small>` : ""}</label>`;
+  const recover = !v && lastState?.recoverable?.includes(id);
+  return `<div class="opt-text"><span>${esc(o.name)}${recover ? `<button class="small" type="button" data-restore="${esc(id)}">恢复旧名单</button>` : ""}</span>
+    <input type="text" aria-label="${esc(o.name)}" data-opt-text="${esc(o.id)}" value="${esc(v ?? "").replaceAll('"', "&quot;")}" placeholder="${esc(o.placeholder || "")}" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false">${o.help ? `<small>${esc(o.help)}</small>` : ""}</div>`;
 }
 function shotsCard(st) {      // 每轮道具前后对比（用户 2026-12-04）
   const o = lastSpec.find(x => x.card === "shots");
@@ -2308,6 +2338,11 @@ function goPlan(st) {         // 「开始」＝马上把今天的按顺序做�
 }
 function renderActbar(st, reachable) {
   const b = $("go"), g = goPlan(st);
+  if (st.background) {
+    b.className = "primary go-btn"; b.disabled = false;
+    b.textContent = "返回 " + st.background.name;
+    return;
+  }
   if (running) {
     b.className = "go-btn stop"; b.disabled = false;
     b.innerHTML = `停止<small>${esc(st.label || "手动")} · ${esc(st.message || "")}</small>`;
@@ -2319,6 +2354,8 @@ function renderActbar(st, reachable) {
   b.innerHTML = `开始${ok ? "" : `<small>${!reachable ? `${esc(DEV)}未连接` : "没有要做的"}</small>`}`;
 }
 $("go").onclick = async () => {
+  if (!lastState || wantGame) return;
+  if (lastState.background) return returnToRun();
   if (running) { post("/api/stop"); return; }
   const st = lastState, g = st && goPlan(st);
   if (!g) return;
@@ -2330,9 +2367,9 @@ function quickItems() {
   const st = lastState || {}, out = [];
   const reachable = st.device && (st.device.connected || st.device.asleep);
   if (st.virtual_display && st.handed_over && !running) out.push(["giveback", "交还", "把游戏搬回后台屏幕，接着做没做完的"]);
-  else if (st.virtual_display) out.push(["takeover", "接管", running ? `停掉自动操作，把游戏原样搬到${DEV}屏幕上自己玩` : "运行中才能接管", !running]);
+  else if (st.virtual_display && !st.background) out.push(["takeover", "接管", running ? `停掉自动操作，把游戏原样搬到${DEV}屏幕上自己玩` : "运行中才能接管", !running]);
   if (st.pending) out.push(["resume", "继续未完成", (st.pending.segments || []).map(s => s.name).join("、"), running || !reachable]);
-  if (freeOpts().length) out.push(["opts", "运行选项", "不归哪一项任务管的选项", running]);
+  if (freeOpts().length) out.push(["opts", "运行选项", "不归哪一项任务管的选项", running && !st.background]);
   out.push(["sep"], ["reload", "重新加载页面", "页面卡住、显示不对时用"]);
   return out;
 }
@@ -2365,9 +2402,9 @@ function timeCards(st, reachable) {     // 每天几次（加减）、各在几�
   if (!items.length) return emptyBox("暂无定时规则", "这个游戏没有写每天几点跑");
   const paused = !!st.paused, max = st.max_slots || 6, cnt = plan.length;
   return `<article class="slot count-card"><div class="dia-row"><span class="t"><b>每天运行</b></span>
-      <div class="stepper"><button type="button" data-cnt="-1" ${cnt <= 1 || running ? "disabled" : ""} aria-label="少一次">−</button>
+      <div class="stepper"><button type="button" data-cnt="-1" ${cnt <= 1 || (running && !st.background) ? "disabled" : ""} aria-label="少一次">−</button>
         <output>${cnt} 次</output>
-        <button type="button" data-cnt="1" ${cnt >= max || running ? "disabled" : ""} aria-label="多一次">+</button></div></div></article>` + items.map(({ p, n }, i) => {
+        <button type="button" data-cnt="1" ${cnt >= max || (running && !st.background) ? "disabled" : ""} aria-label="多一次">+</button></div></div></article>` + items.map(({ p, n }, i) => {
     const e = eff.find(x => x.id === p.id) || p, on = new Set(p.segments), off = new Set(e.off || []), next = p.id === soonest && !paused;
     const doable = e.segments.filter(id => seg[id]?.implemented !== false && id !== "boot");
     return `<article class="slot time-card ${next ? "next" : ""}">
@@ -2424,7 +2461,7 @@ function renderSched(st) {
   schedKey = key;
   const manual = st.mode === "manual";
   const pausedBar = st.paused ? `<div class="paused-bar"><b>全部定时已暂停</b><button type="button" class="small primary" data-unpause>恢复</button></div>` : "";
-  const sw = `<article class="slot"><label class="opt-line timed-sw"><b>定时运行</b><input type="checkbox" class="switch" data-timed ${manual ? "" : "checked"} ${running ? "disabled" : ""}></label></article>`;
+  const sw = `<article class="slot"><label class="opt-line timed-sw"><b>定时运行</b><input type="checkbox" class="switch" data-timed ${manual ? "" : "checked"} ${running && !st.background ? "disabled" : ""}></label></article>`;
   const box = $("sched"), sc = $("v-sched"), top = sc.scrollTop;
   box.innerHTML = pausedBar + sw + (manual ? "" : timeCards(st, reachable));
   sc.scrollTop = top;
@@ -2706,10 +2743,10 @@ function shareOpen(mode, code = "") {
   if (out) $("share-code").select();
 }
 $("share-out").onclick = async () => {
-  try { const r = await fetchT("/api/share", 8000), d = await r.json(); if (r.ok) shareOpen("out", d.code); else { shareOpen("out"); shareMsg("bad", d.error || "导出失败"); } }
+  try { const r = await fetchT(forGame("/api/share"), 8000), d = await r.json(); if (r.ok) shareOpen("out", d.code); else { shareOpen("out"); shareMsg("bad", d.error || "导出失败"); } }
   catch { shareOpen("out"); shareMsg("bad", "后台已断开，请从桌面重新打开"); }
 };
-$("share-in").onclick = () => { shareOpen("in"); if (running) shareMsg("bad", "正在运行，停下来再导入"); };
+$("share-in").onclick = () => { shareOpen("in"); if (running && !lastState?.background) shareMsg("bad", "正在运行，停下来再导入"); };
 $("share-cancel").onclick = () => $("share-dialog").close();
 $("share-code").oninput = () => { if (shareMode === "in") shareMsg("", ""); };
 $("share-ok").onclick = async () => {
@@ -2720,17 +2757,18 @@ $("share-ok").onclick = async () => {
     shareMsg(copied ? "ok" : "bad", copied ? "已复制到剪贴板" : "复制不了，请长按上面的文字手动复制");
     return;
   }
-  if (running) return shareMsg("bad", "正在运行，停下来再导入");
+  if (running && !lastState?.background) return shareMsg("bad", "正在运行，停下来再导入");
   if (!box.value.trim()) return shareMsg("bad", "先粘贴配置码");
   ok.disabled = true; shareMsg("", "");
   let r, d;
   try {
-    r = await fetchT("/api/share", 15000, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: box.value }) });
+    r = await fetchT(forGame("/api/share"), 15000, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: box.value }) });
     d = await r.json().catch(() => ({}));
   } catch { ok.disabled = false; return shareMsg("bad", "导入失败：后台已断开，请从桌面重新打开"); }
   ok.disabled = false;
   if (!r.ok) return shareMsg("bad", `导入失败：${d.error || `请求失败（${r.status}）`}`);
   if (lastState) Object.assign(lastState, { schedule: d.schedule, plan: d.plan, timed: d.timed, mode: d.mode, items_off: d.items_off });
+  if (lastState) lastState.options = d.options;
   lastOptions = d.options; dayKey = ""; planKey = ""; schedKey = "";
   rerender(); poll();
   ok.hidden = true; $("share-cancel").textContent = "完成";
@@ -2753,9 +2791,9 @@ function clearPreview() {
     pvUrl = "";
   }
 }
-function pvWanted() { return PV.on && curView === "home" && !document.hidden && running && !lostAt; }
+function pvWanted() { return PV.on && curView === "home" && !document.hidden && running && !lastState?.background && !lostAt; }
 function pvTick() {
-  $("preview").hidden = !PV.on || !running;   // 没在跑时不占地方（原来待机时首页上半屏是一块黑的）
+  $("preview").hidden = !PV.on || !running || !!lastState?.background;   // 没在跑时不占地方（原来待机时首页上半屏是一块黑的）
   const live = pvWanted();
   $("pv-state").textContent = !live ? "待机" : "运行中";
   $("pv-state").classList.toggle("live", live);
@@ -2833,7 +2871,7 @@ async function loadDay() {
   clearTimeout(dayTimer);
   const my = ++dayReq, gen = gameGen;
   if (!$("v-home").hidden && !document.hidden && !lostAt) try {
-    const r = await fetchT("/api/day" + (viewDay ? "?day=" + viewDay : ""), 15000);
+    const r = await fetchT(forGame("/api/day" + (viewDay ? "?day=" + viewDay : ""), viewGame), 15000);
     const d = r.ok ? await r.json() : null;
     if (my !== dayReq) return;
     if (d && gen === gameGen && (!wantGame || d.game_id === wantGame)) { dayData = d; renderDay(dayData); renderKeep(); }
@@ -2851,8 +2889,14 @@ async function poll() {
   if (document.hidden && lastState?.mobile) return;
   const my = ++pollReq, gen = gameGen, revision = arrRevision;
   try {
-    const st = await (await fetchT("/api/state")).json();
+    const st = await (await fetchT(forGame("/api/state", viewGame))).json();
     if (my !== pollReq) return;
+    if (gen === gameGen && viewGame && !st.background) viewGame = "";
+    if (st.background && !st.background.busy && gen === gameGen && !wantGame) {
+      const reply = await post("/api/game", { id: viewGame, configure: true });
+      if (my !== pollReq) return;
+      if (reply && !reply.view_only) { viewGame = ""; return poll(); }
+    }
     if (revision !== arrRevision && st.game_id === lastState?.game_id) st.options = lastState.options;
     lostAt = 0;
     if (gen === gameGen && (!wantGame || st.game_id === wantGame)) { wantGame = ""; render(st); }
@@ -2887,6 +2931,12 @@ $("log-quiet").onchange = e => $("log").classList.toggle("quiet", e.target.check
 // 顶栏状态：在跑 → 哪一轮；手动模式 → 点了去「计划」页一键做完；定时 → 等下一轮几点
 function renderHdrState(st, reachable) {
   const b = $("hdr-state"), n = st.power?.next_slot, manual = st.mode === "manual";
+  if (st.background) {
+    b.className = "hdr-state run";
+    b.textContent = st.background.name + " 运行中";
+    b.title = "返回运行进度"; b.dataset.go = "runner";
+    return;
+  }
   const steps = st.segments.filter(s => s.status !== "off").flatMap(s => s.steps).filter(t => t.status !== "off");
   const fin = steps.filter(t => ["done", "skipped", "failed"].includes(t.status)).length;
   let cls = "wait", text, tip = "";
@@ -2898,7 +2948,12 @@ function renderHdrState(st, reachable) {
   else { cls = ""; text = "定时 · 今天没有了"; }
   b.className = "hdr-state " + cls; b.textContent = text; b.title = tip; b.dataset.go = st.status === "running" ? "home" : manual ? "tasks" : st.paused ? "sched" : "";
 }
+async function returnToRun() {
+  const id = lastState?.background?.id;
+  if (id && await selectGame(id)) showView("home");
+}
 $("hdr-state").onclick = e => {
+  if (lastState?.background) return returnToRun();
   const go = e.currentTarget.dataset.go;
   if (go) { showView(go); if (go === "home") $("v-home").scrollTop = 0; }
 };
@@ -2906,7 +2961,7 @@ $("hdr-state").onclick = e => {
 let doingKey = "";
 function renderDoing(st) {
   const box = $("doing");
-  if (!running) {
+  if (!running || st.background) {
     if (doingKey) { doingKey = ""; box.hidden = true; box.innerHTML = ""; }
     return;
   }
@@ -2956,7 +3011,7 @@ const GUIDE = [
       <p>建议在使用本程序时不要在账号内留有余额（Ecoin）。若发生误触扣款，请第一时间联系官方申请退款，本程序概不负责。</p>
     </div>${gWarnOnly ? "" : '<p class="g-sub">勾选同意后可继续查看界面指引（后续步骤可随时跳过），以后点顶栏「?」能重看。</p>'}` },
   { sel: "#nav", title: "四个页面", text: "<p>概览：现在在跑什么、跑得怎么样，和最近 7 天的记录。</p><p>任务：勾要做的，点「开始」。</p><p>定时：每天几点自动跑。</p><p>设置：主题、实时画面、历史记录、更新。</p>" },
-  { sel: "#game-btn", title: "切换游戏", text: "点这里切换游戏。各游戏的勾选、定时和记录相互独立，运行中不能切换。" },
+  { sel: "#game-btn", title: "切换游戏", text: "点这里切换游戏。运行时也能查看和修改其他游戏的任务与定时，点顶部运行状态返回。" },
   { sel: "#hdr-state", title: "运行状态",
     text: () => `显示当前运行状态、下次定时，或${esc(DEV)}是否在线，点一下可直接跳到对应页面。旁边是北京时间和倒计时。` },
   { tab: "tasks", sel: "#plan .cats", title: "任务", text: () => {

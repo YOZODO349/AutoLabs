@@ -185,17 +185,33 @@ class Engine:
     def _load_options(self) -> dict:
         """Defaults from flow.yaml, overridden by whatever the user set in the panel."""
         values = {o["id"]: o.get("default") for o in self.options_spec}
+        path = self._options_file()
+        self.legacy_text = {}
+        private = [o["id"] for o in self.options_spec if o.get("private") and
+                   o.get("type", "text") == "text" and not o.get("diamond")]
+        previous = daily.previous_options(self.pack_dir.name, path.parent) if private else None
+        if previous:
+            old = compat.read_json(previous)
+            self.legacy_text = {k: old[k] for k in private if isinstance(old.get(k), str) and old[k].strip()}
         try:
-            values.update(json.loads(self._options_file().read_text(encoding="utf-8")))
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            saved = {}
         except (OSError, ValueError):
-            pass
-        return values
+            return values
+        # A saved blank may be deliberate. Only fill missing keys automatically.
+        return {**values, **self.legacy_text, **saved} if isinstance(saved, dict) else values
 
     def option(self, key: str, fallback=None):
         return self.options.get(key, fallback)
 
     def save_options(self, values: dict) -> dict:
         """Persist only the keys this pack declares, and only values of the declared type."""
+        with self.lock:
+            return self._save_options(values)
+
+    def _save_options(self, values: dict) -> dict:
+        updated = dict(self.options)
         spec = {o["id"]: o for o in self.options_spec}
         for key, value in values.items():
             if key not in spec:
@@ -216,9 +232,9 @@ class Engine:
                 value = [dict(v) for v in value if isinstance(v, dict)]
             else:
                 value = str(value)
-            self.options[key] = value
-        self._options_file().parent.mkdir(parents=True, exist_ok=True)
-        self._options_file().write_text(json.dumps(self.options, ensure_ascii=False, indent=2), encoding="utf-8")
+            updated[key] = value
+        compat.save(self._options_file(), updated)
+        self.options = updated
         return dict(self.options)
 
     # ---- device -----------------------------------------------------

@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import wraps
 from pathlib import Path
 
 import cv2
@@ -78,6 +79,31 @@ def _first_game() -> str:
 
 game_id = _first_game()
 engine = Engine(game_id)
+_config_view: Engine | None = None
+_game_lock = threading.RLock()
+
+
+def _serialized(fn):
+    """Keep a config read/write and a scheduler handoff from crossing each other."""
+    @wraps(fn)
+    def guarded(*args, **kwargs):
+        with _game_lock:
+            return fn(*args, **kwargs)
+    return guarded
+
+
+def _for_game(game: str) -> Engine:
+    """An editor never receives the runner's device, stream, or worker thread."""
+    global _config_view
+    if not game or game == game_id:
+        return engine
+    if game not in {g["id"] for g in GAMES}:
+        raise HTTPException(404, "没有这个游戏")
+    if _config_view is None or _config_view.pack_dir.name != game:
+        _config_view = Engine(game)
+    return _config_view
+
+
 device = {"connected": False, "error": "", "game_running": None, "game_installed": None, "screen": None, "asleep": False}
 last_seen = time.monotonic()
 (ROOT / "runs").mkdir(exist_ok=True)
@@ -114,6 +140,7 @@ class TimeRequest(BaseModel):
 
 class GameRequest(BaseModel):
     id: str
+    configure: bool = False
 
 
 class KeepRequest(BaseModel):
@@ -126,6 +153,7 @@ class HistoryDeleteRequest(BaseModel):
 
 class OptionsRequest(BaseModel):
     values: dict
+    restore: str = ""
 
 
 class PowerConfigRequest(BaseModel):
@@ -139,14 +167,14 @@ class PowerEnterRequest(PowerConfigRequest):
     sleep_now: bool = True
 
 
-def timed_plan() -> list[dict]:
+def timed_plan(target: Engine) -> list[dict]:
     """定时页编辑用：定时的那几次（手动模式下也给，方便先排好再切回定时）。"""
-    return daily.timed_schedule(game_id, ROOT, engine.flow_schedule)
+    return daily.timed_schedule(target.pack_dir.name, ROOT, target.flow_schedule)
 
 
-def planned() -> list[dict]:
+def planned(target: Engine) -> list[dict]:
     """This game's daily logins with the 配置 ticks applied (what the scheduled runs will do)."""
-    return daily.planned(game_id, ROOT, engine.flow, engine.schedule)
+    return daily.planned(target.pack_dir.name, ROOT, target.flow, target.schedule)
 
 
 def keeper() -> None:
@@ -226,14 +254,14 @@ def art(pack: str, path: str):
     return FileResponse(f, headers={"Cache-Control": "max-age=3600"})
 
 
-def game_deadlines() -> list[dict]:
+def game_deadlines(target: Engine) -> list[dict]:
     """活动结束倒计时：只列当前选中游戏的限时活动（用户 2026-12-06：樱境的只在樱境界面显示），快结束的在前（/api/state 每 0.7 秒问一次：flow 和读数文件都是变了才重读）。
     只列游戏里读到过官方时间的（用户 2026-12-07：没确认的不显示，也不用标「官方 / 普查」）。"""
     try:
-        flow = daily.read_flow(engine.pack_dir / "flow.yaml")
+        flow = daily.read_flow(target.pack_dir / "flow.yaml")
     except (OSError, yaml.YAMLError):
         return []
-    return sorted((d for d in deadlines.listing(flow, game_id, ROOT) if d["src"] == "game"), key=lambda d: d["end"])
+    return sorted((d for d in deadlines.listing(flow, target.pack_dir.name, ROOT) if d["src"] == "game"), key=lambda d: d["end"])
 
 
 @app.get("/api/shots")
@@ -244,7 +272,7 @@ def shots_history():
     snap = engine.snapshot()
     if snap["status"] == "running" and snap["started_at"] and snap["shots"]:
         runs.insert(0, {"dir": engine.run_dir.name if engine.run_dir else "", **{k: snap[k] for k in ("label", "slot", "status", "started_at", "shots")}})
-    return {"game_id": game_id, "runs": daily.build_shots(runs, planned(), engine.day_reset_hour, now)}
+    return {"game_id": game_id, "runs": daily.build_shots(runs, planned(engine), engine.day_reset_hour, now)}
 
 
 _ver_cache: tuple[tuple[int, int, int], str] | None = None
@@ -272,23 +300,32 @@ def app_version() -> str:
 
 
 @app.get("/api/state")
-def state():
+@_serialized
+def state(game: str = ""):
     global last_seen
     last_seen = time.monotonic()
-    snap = engine.snapshot()
-    return {**snap, "shots": daily.public_shots(snap["shots"]), "fault": daily.public_fault(snap["fault"]), "game": engine.game_title, "device": device, "now": time.time(),
-            "games": GAMES, "game_id": game_id,
-            "options_spec": engine.options_spec, "options": engine.options, "schedule": planned(),
-            "plan": engine.schedule, "icons": engine.flow.get("icons") or {},
-            "categories": engine.flow.get("categories") or [], "items_off": daily.load_items_off(game_id, ROOT),
-            "day_reset_hour": engine.day_reset_hour, "game_day": engine._game_day(),
-            "power": power_mod.manager.light_status(), "mobile": MOBILE, "mode": daily.load_mode(game_id, ROOT),
-            "timed": timed_plan(), "oneshot": daily.planned(game_id, ROOT, engine.flow, [daily.manual_slot(engine.flow)])[0]["segments"], "preset_counts": sorted(daily.presets(engine.flow)), "max_slots": daily.MAX_SLOTS,
-            "virtual_display": bool(engine.dev.virtual_display),
-            "display_test": bool(engine.dev.direct and engine.dev.virtual_display),
-            "shot_spec": [{"id": it["id"], "name": it["name"]} for it in getattr(engine.tasks, "STATUS_SHOTS", [])],
-            "deadlines": game_deadlines(),
-            "device_word": "手机" if engine.dev.direct else "平板",
+    target = _for_game(game)
+    pack = target.pack_dir.name
+    background = None
+    info = device
+    if target is not engine:
+        background = {"id": game_id, "name": engine.game_title, "busy": engine.running() or engine.probing}
+        info = {**device, "game_running": None, "game_installed": None}
+    snap = target.snapshot()
+    return {**snap, "shots": daily.public_shots(snap["shots"]), "fault": daily.public_fault(snap["fault"]), "game": target.game_title, "device": info, "now": time.time(),
+            "games": GAMES, "game_id": pack,
+            "background": background, "recoverable": list(target.legacy_text),
+            "options_spec": target.options_spec, "options": target.options, "schedule": planned(target),
+            "plan": target.schedule, "icons": target.flow.get("icons") or {},
+            "categories": target.flow.get("categories") or [], "items_off": daily.load_items_off(pack, ROOT),
+            "day_reset_hour": target.day_reset_hour, "game_day": target._game_day(),
+            "power": power_mod.manager.light_status(), "mobile": MOBILE, "mode": daily.load_mode(pack, ROOT),
+            "timed": timed_plan(target), "oneshot": daily.planned(pack, ROOT, target.flow, [daily.manual_slot(target.flow)])[0]["segments"], "preset_counts": sorted(daily.presets(target.flow)), "max_slots": daily.MAX_SLOTS,
+            "virtual_display": bool(target.dev.virtual_display),
+            "display_test": bool(target.dev.direct and target.dev.virtual_display),
+            "shot_spec": [{"id": it["id"], "name": it["name"]} for it in getattr(target.tasks, "STATUS_SHOTS", [])],
+            "deadlines": game_deadlines(target),
+            "device_word": "手机" if target.dev.direct else "平板",
             "paused": daily.load_paused(ROOT),
             "pack_updates": pack_mgr.updates(),
             "panel_rev": _panel_rev(),
@@ -296,22 +333,25 @@ def state():
 
 
 @app.get("/api/day")
-def day_overview(day: str = ""):
+@_serialized
+def day_overview(day: str = "", game: str = ""):
     """Today's (or `day`'s) logins: what each does and how far it got, plus the last 7 days in brief."""
     now = time.time()
     prune_history()
-    runs = run_store.runs(game_id, engine.game_name)
-    snap = engine.snapshot()
+    target = _for_game(game)
+    pack = target.pack_dir.name
+    runs = run_store.runs(pack, target.game_name)
+    snap = target.snapshot()
     if snap["status"] == "running" and snap["started_at"]:     # the run in progress has no result.json yet
-        runs.append({"dir": engine.run_dir.name if engine.run_dir else "", "label": snap["label"], "slot": snap["slot"], **{k: snap[k] for k in
+        runs.append({"dir": target.run_dir.name if target.run_dir else "", "label": snap["label"], "slot": snap["slot"], **{k: snap[k] for k in
                      ("status", "message", "started_at", "finished_at", "segments", "shots")}})
-    args = (runs, planned(), engine.segments, engine.day_reset_hour)
-    log = daily.load_times_log(game_id, ROOT)
+    args = (runs, planned(target), target.segments, target.day_reset_hour)
+    log = daily.load_times_log(pack, ROOT)
     since = daily.first_seen(ROOT, runs, now)
-    out = daily.build_day(*args, day or engine._game_day(), now, log, since)
+    out = daily.build_day(*args, day or target._game_day(), now, log, since)
     for r in out["runs"]:          # 出过故障的那几轮，「逐轮记录」里能一键导出故障包
         r["fault"] = bool(r["dir"]) and next((ROOT / "runs" / r["dir"]).glob("fault_*.json"), None) is not None
-    return {**out, "history": daily.build_history(*args, now, time_log=log, since=since), "game": engine.game_title, "game_id": game_id}
+    return {**out, "history": daily.build_history(*args, now, time_log=log, since=since), "game": target.game_title, "game_id": pack}
 
 
 @app.get("/api/power")
@@ -364,13 +404,17 @@ def release_device():
 
 
 @app.post("/api/game")
+@_serialized
 def switch_game(req: GameRequest):
-    """Pick which game's pack the panel is running. Only while nothing is running."""
+    """Only an idle runner can change games. The panel may separately browse another pack."""
     global engine, game_id
-    if engine.running() or engine.probing:
-        return JSONResponse({"ok": False, "error": "正在运行或诊断，稍后再换游戏"}, status_code=409)
     if req.id not in {g["id"] for g in GAMES}:
         return JSONResponse({"ok": False, "error": "没有这个游戏"}, status_code=400)
+    if engine.running() or engine.probing:
+        if req.configure and not engine.probing:
+            _for_game(req.id)
+            return {"ok": True, "game_id": req.id, "view_only": req.id != game_id}
+        return JSONResponse({"ok": False, "error": "正在运行或诊断，稍后再换游戏"}, status_code=409)
     if req.id != game_id:
         # 换游戏不断开平板：同一台平板、同一路画面直接交给新游戏用。以前先 release_device() 再重连，
         # 要等后台线程手里的平板锁（连平板、开画面流要好几秒），这段时间面板一直停在旧游戏上。
@@ -385,7 +429,8 @@ def switch_game(req: GameRequest):
 
 def _use_engine(new: Engine) -> None:
     """面板换成用这个引擎（换游戏、当前游戏的游戏包更新了）：平板和画面流原样交过去。"""
-    global engine, game_id
+    global engine, game_id, _config_view
+    _config_view = None
     old = engine
     new.dev, new.dev_lock, new.tablet_asleep = old.dev, old.dev_lock, old.tablet_asleep
     new.stream, old.stream = old.stream, None
@@ -440,26 +485,38 @@ def history_keep(req: KeepRequest):
 
 
 @app.post("/api/history/delete")
-def history_delete(req: HistoryDeleteRequest):
+@_serialized
+def history_delete(req: HistoryDeleteRequest, game: str = ""):
     """手动删：当前选中游戏某个游戏日的记录，或它的全部记录。正在跑的那轮不删。"""
-    runs = run_store.runs(game_id, engine.game_name, since_days=36500)
-    names = [r["dir"] for r in runs if not req.day or daily.game_day(r["started_at"], engine.day_reset_hour) == req.day]
+    target = _for_game(game)
+    pack = target.pack_dir.name
+    runs = run_store.runs(pack, target.game_name, since_days=36500)
+    names = [r["dir"] for r in runs if not req.day or daily.game_day(r["started_at"], target.day_reset_hour) == req.day]
     gone = daily.delete_runs(ROOT / "runs", names, skip=_running_dir())
     if gone:
-        engine.log(f"历史记录：手动删除 {engine.game_title} {req.day or '全部'} 的 {len(gone)} 轮")
+        target.log(f"历史记录：手动删除 {target.game_title} {req.day or '全部'} 的 {len(gone)} 轮")
     return {"ok": True, "deleted": len(gone), "days": daily.load_keep_days(ROOT), "choices": list(daily.KEEP_CHOICES), **daily.runs_usage(ROOT / "runs")}
 
 
 @app.post("/api/options")
-def save_options(req: OptionsRequest):
-    return {"ok": True, "options": engine.save_options(req.values)}
+@_serialized
+def save_options(req: OptionsRequest, game: str = ""):
+    target = _for_game(game)
+    values = req.values
+    if req.restore:
+        if values or target.options.get(req.restore) or req.restore not in target.legacy_text:
+            return JSONResponse({"ok": False, "error": "当前选项无法恢复"}, status_code=409)
+        values = {req.restore: target.legacy_text[req.restore]}
+    return {"ok": True, "options": target.save_options(values)}
 
 
 @app.post("/api/items")
-def save_items(req: ItemsRequest):
+@_serialized
+def save_items(req: ItemsRequest, game: str = ""):
     """配置栏：un-ticked items (category/item); the program re-arranges the logins from them."""
-    off = daily.save_items_off(game_id, ROOT, engine.flow, req.off)
-    return {"ok": True, "items_off": off, "schedule": planned()}
+    target = _for_game(game)
+    off = daily.save_items_off(target.pack_dir.name, ROOT, target.flow, req.off)
+    return {"ok": True, "items_off": off, "schedule": planned(target)}
 
 
 def register_tasks(pack: str) -> tuple[bool, str]:
@@ -482,19 +539,22 @@ def register_tasks(pack: str) -> tuple[bool, str]:
 
 
 @app.post("/api/slot_time")
-def save_slot_time(req: TimeRequest):
+@_serialized
+def save_slot_time(req: TimeRequest, game: str = ""):
     """配置 → 每天几点跑: move one scheduled login to another Beijing time, and move its Windows task with it."""
+    target = _for_game(game)
+    pack = target.pack_dir.name
     try:
-        daily.save_time(game_id, ROOT, engine.flow_schedule, req.slot, req.time)
+        daily.save_time(pack, ROOT, target.flow_schedule, req.slot, req.time)
     except ValueError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
-    engine.schedule = daily.effective_schedule(game_id, ROOT, engine.flow)
+    target.schedule = daily.effective_schedule(pack, ROOT, target.flow)
     power_mod.manager._cached_tasks_at = 0.0          # quiet standby re-reads the task list
-    ok, out = register_tasks(game_id)
+    ok, out = register_tasks(pack)
     if not ok:
         return JSONResponse({"ok": False, "error": "时间已保存，但 Windows 计划任务没改成功：" + out[-300:],
-                             "schedule": planned(), "plan": engine.schedule}, status_code=500)
-    return {"ok": True, "schedule": planned(), "plan": engine.schedule, "registered": out}
+                             "schedule": planned(target), "plan": target.schedule}, status_code=500)
+    return {"ok": True, "schedule": planned(target), "plan": target.schedule, "registered": out}
 
 
 class PlanRequest(BaseModel):
@@ -502,64 +562,74 @@ class PlanRequest(BaseModel):
     preset: int | None = None
 
 
-def _plan_changed() -> dict:
-    engine.schedule = daily.effective_schedule(game_id, ROOT, engine.flow)
+def _plan_changed(target: Engine) -> dict:
+    pack = target.pack_dir.name
+    target.schedule = daily.effective_schedule(pack, ROOT, target.flow)
     power_mod.manager._cached_tasks_at = 0.0
-    register_tasks(game_id)
-    return {"ok": True, "schedule": planned(), "plan": engine.schedule, "timed": timed_plan(),
-            "mode": daily.load_mode(game_id, ROOT)}
+    register_tasks(pack)
+    return {"ok": True, "schedule": planned(target), "plan": target.schedule, "timed": timed_plan(target),
+            "mode": daily.load_mode(pack, ROOT)}
 
 
 @app.post("/api/plan")
-def save_plan(req: PlanRequest):
+@_serialized
+def save_plan(req: PlanRequest, game: str = ""):
     """定时页：每天几次、各在几点、每次做哪几段（slots），或换成某个次数的预设（preset）。"""
+    target = _for_game(game)
+    pack = target.pack_dir.name
     try:
         if req.preset is not None:
-            daily.use_preset(game_id, ROOT, engine.flow, req.preset)
+            daily.use_preset(pack, ROOT, target.flow, req.preset)
         else:
-            daily.save_plan(game_id, ROOT, engine.flow, req.slots or [])
+            daily.save_plan(pack, ROOT, target.flow, req.slots or [])
     except ValueError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
-    return _plan_changed()
+    return _plan_changed(target)
 
 
 class ShareRequest(BaseModel):
     code: str
 
 
-def _shared_options() -> list[str]:
-    return [o["id"] for o in engine.options_spec if not o.get("private")]
+def _shared_options(target: Engine) -> list[str]:
+    return [o["id"] for o in target.options_spec if not o.get("private")]
 
 
 @app.get("/api/share")
-def share_export():
+@_serialized
+def share_export(game: str = ""):
     """配置码：这个游戏的定时安排、任务勾选、选项（flow.yaml 里标 private 的不带，如竞技场目标的玩家名字）。"""
-    slots = [{"id": s["id"], "time": s["time"], "segments": s["segments"]} for s in timed_plan()]
+    target = _for_game(game)
+    pack = target.pack_dir.name
+    slots = [{"id": s["id"], "time": s["time"], "segments": s["segments"]} for s in timed_plan(target)]
     return {"code": daily.share_pack({
-        "v": 1, "pack": game_id, "package": engine.flow.get("package", ""),
-        "mode": daily.load_mode(game_id, ROOT), "slots": slots,
-        "items_off": daily.load_items_off(game_id, ROOT),
-        "options": {k: engine.options.get(k) for k in _shared_options()}})}
+        "v": 1, "pack": pack, "package": target.flow.get("package", ""),
+        "mode": daily.load_mode(pack, ROOT), "slots": slots,
+        "items_off": daily.load_items_off(pack, ROOT),
+        "options": {k: target.options.get(k) for k in _shared_options(target)}})}
 
 
 @app.post("/api/share")
-def share_import(req: ShareRequest):
+@_serialized
+def share_import(req: ShareRequest, game: str = ""):
+    target = _for_game(game)
+    pack = target.pack_dir.name
     try:
         data = daily.share_unpack(req.code)
         game = daily.share_game(data, GAMES)
         if game is None:
             raise ValueError("这台设备上没有这串配置码对应的游戏")
-        if game["id"] != game_id:
+        if game["id"] != pack:
             raise ValueError(f"这是 {game['name']} 的配置码，先切到那个游戏再导入")
-        daily.save_plan(game_id, ROOT, engine.flow, data.get("slots") or [])
-        daily.save_mode(game_id, ROOT, data.get("mode") or "schedule")
+        daily.save_plan(pack, ROOT, target.flow, data.get("slots") or [])
+        daily.save_mode(pack, ROOT, data.get("mode") or "schedule")
     except ValueError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     off = [x for x in data.get("items_off") or [] if isinstance(x, str)]
-    daily.save_items_off(game_id, ROOT, engine.flow, off)
+    daily.save_items_off(pack, ROOT, target.flow, off)
     opts = data.get("options") if isinstance(data.get("options"), dict) else {}
-    engine.save_options({k: v for k, v in opts.items() if k in _shared_options() and v is not None})
-    return {**_plan_changed(), "items_off": daily.load_items_off(game_id, ROOT), "options": dict(engine.options)}
+    target.save_options({k: v for k, v in opts.items() if k in _shared_options(target) and v is not None})
+    return {**_plan_changed(target), "items_off": daily.load_items_off(pack, ROOT), "options": dict(target.options)}
 
 
 APP_CHANGELOG = Path(__file__).with_name("changelog.yaml")
@@ -588,16 +658,19 @@ class ModeRequest(BaseModel):
 
 
 @app.post("/api/mode")
-def save_mode(req: ModeRequest):
+@_serialized
+def save_mode(req: ModeRequest, game: str = ""):
     """定时 / 手动二选一（每个游戏各选各的）：手动＝不再到点自动登录，只剩「一键做完今天」。"""
+    target = _for_game(game)
+    pack = target.pack_dir.name
     try:
-        daily.save_mode(game_id, ROOT, req.mode)
+        daily.save_mode(pack, ROOT, req.mode)
     except ValueError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
-    engine.schedule = daily.effective_schedule(game_id, ROOT, engine.flow)
+    target.schedule = daily.effective_schedule(pack, ROOT, target.flow)
     power_mod.manager._cached_tasks_at = 0.0
-    register_tasks(game_id)
-    return {"ok": True, "mode": req.mode, "schedule": planned(), "plan": engine.schedule, "timed": timed_plan()}
+    register_tasks(pack)
+    return {"ok": True, "mode": req.mode, "schedule": planned(target), "plan": target.schedule, "timed": timed_plan(target)}
 
 
 @app.get("/api/frame.jpg")
@@ -958,7 +1031,9 @@ def packs_list(check: int = 0):
 
 
 @app.post("/api/packs/install")
+@_serialized
 def packs_install(req: PackInstallRequest):
+    global _config_view
     if engine.running() or engine.probing:
         return JSONResponse({"ok": False, "error": "正在运行，等这一轮结束再安装"}, status_code=409)
     made: dict[str, Engine] = {}
@@ -966,6 +1041,7 @@ def packs_install(req: PackInstallRequest):
         got = pack_mgr.install(req.id, _app_code(), verify=lambda pid: made.update(e=Engine(pid)))
     except packs_mod.PackError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    _config_view = None
     GAMES[:] = _games()
     if got["fresh"]:        # 新装的没有「更新」可说：记成看过，不然会把最新一条当成更新弹出来
         daily.save_notes_seen(ROOT, [{"key": f"pack:{got['id']}", "log": [{"version": got["version"]}]}])
@@ -1012,8 +1088,15 @@ def fault_file(run: str):
     raise HTTPException(404)
 
 
+def _require_runner(game: str) -> None:
+    if game and game != game_id:
+        raise HTTPException(409, "当前正在查看其他游戏的配置")
+
+
 @app.post("/api/start")
-def start(req: StartRequest):
+@_serialized
+def start(req: StartRequest, game: str = ""):
+    _require_runner(game)
     known = {s["id"] for s in engine.segments}
     ids = [i for i in req.segments if i in known]
     if not ids:
@@ -1024,8 +1107,10 @@ def start(req: StartRequest):
 
 
 @app.post("/api/resume")
-def resume():
+@_serialized
+def resume(game: str = ""):
     """Pick up what earlier runs this game day left undone (stopped / failed / never reached)."""
+    _require_runner(game)
     ids = engine.pending_ids()
     if not ids:
         return JSONResponse({"ok": False, "error": "今天没有没做完的"}, status_code=400)
@@ -1037,27 +1122,35 @@ def resume():
 
 
 @app.post("/api/pending/clear")
-def pending_clear():
+@_serialized
+def pending_clear(game: str = ""):
+    _require_runner(game)
     engine.clear_pending()
     return {"ok": True}
 
 
 @app.post("/api/stop")
-def stop():
+@_serialized
+def stop(game: str = ""):
+    _require_runner(game)
     engine.stop()
     return {"ok": True}
 
 
 @app.post("/api/takeover")
-def takeover():
+@_serialized
+def takeover(game: str = ""):
     """虚拟屏模式：把正在后台跑的游戏搬到平板屏幕上交给玩家，并停掉这一轮。"""
+    _require_runner(game)
     moved, text = engine.takeover()
     return {"ok": True, "moved": moved, "message": text}
 
 
 @app.post("/api/giveback")
-def giveback():
+@_serialized
+def giveback(game: str = ""):
     """接管过后：把手机屏幕上的游戏原样搬回后台屏幕，接着做今天没做完的。"""
+    _require_runner(game)
     ok, text = engine.give_back()
     if not ok:
         return JSONResponse({"ok": False, "error": text}, status_code=409)

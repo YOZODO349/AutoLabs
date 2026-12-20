@@ -597,6 +597,16 @@ def _matches_pack(saved: str, pack: str) -> bool:
     return saved == pack or (isinstance(saved, str) and _OLD_PACKS.get(hashlib.sha256(saved.encode()).hexdigest()) == pack)
 
 
+def previous_options(pack: str, config: Path) -> Path | None:
+    """Only a known rename qualifies. Never guess from matching option names."""
+    if pack in _OLD_PACKS.values():
+        for path in config.glob("options_*.json"):
+            saved = path.stem.removeprefix("options_")
+            if saved != pack and _matches_pack(saved, pack):
+                return path
+    return None
+
+
 class RunStore:
     """Parsed result.json files, read once and kept (a run folder never changes after it finishes)."""
 

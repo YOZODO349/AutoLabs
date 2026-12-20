@@ -87,14 +87,8 @@ def wait_idle(limit_s: float) -> bool:
     return True
 
 
-def run_slot(slot: dict) -> None:
-    """One scheduled login, start to finish (the tablet-side twin of tools/run_slot.py)."""
+def _start_slot(slot: dict, tag: str):
     pack, slot_id = slot["pack"], slot["id"]
-    tag = f"{pack}/{slot_id}"
-    log(f"[{tag}] 开始：{slot['name']}")
-    if not wait_idle(60 * 60):
-        log(f"[{tag}] 上一轮跑了一小时还没完，这次不跑")
-        return
     r = panel.switch_game(panel.GameRequest(id=pack))
     if not (isinstance(r, dict) and r.get("ok")):
         log(f"[{tag}] 切换游戏失败")
@@ -116,6 +110,22 @@ def run_slot(slot: dict) -> None:
     if not engine.start([s for s in segments if s in known], managed_power=True,
                         label=f"{slot['time']} 定时", slot=slot_id):
         log(f"[{tag}] 启动失败：已经在运行中")
+        return
+    return engine
+
+
+def run_slot(slot: dict) -> None:
+    """One scheduled login, start to finish (the tablet-side twin of tools/run_slot.py)."""
+    pack, slot_id = slot["pack"], slot["id"]
+    tag = f"{pack}/{slot_id}"
+    log(f"[{tag}] 开始：{slot['name']}")
+    if not wait_idle(60 * 60):
+        log(f"[{tag}] 上一轮跑了一小时还没完，这次不跑")
+        return
+    # The panel can change games as the previous run finishes. Keep selection and start together.
+    with panel._game_lock:
+        engine = _start_slot(slot, tag)
+    if engine is None:
         return
     time.sleep(5)
     wait_idle(3 * 60 * 60)
