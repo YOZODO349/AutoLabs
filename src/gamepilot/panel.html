@@ -1001,8 +1001,13 @@ dialog.sheet:not([open]) { display: none; }
     <option value="eco">节能（实验）· 1280 × 800 · 6 帧/秒</option>
   </select>
   <p style="font-size:13px;color:var(--muted);margin-top:10px">手机卡顿可先试节能档。只在测试页点五个位置，不启动游戏。节能档可能影响小字识别和接管后的画面大小。</p>
+  <div class="row" style="margin:14px 0;justify-content:space-between;flex-wrap:wrap">
+    <b>定时黑屏运行</b><button class="small" type="button" id="display-toggle" aria-pressed="false">未开启</button>
+  </div>
+  <div class="row" style="margin:12px 0;flex-wrap:wrap;gap:8px">
+    <button id="display-black">黑屏自测</button><button id="display-light">亮屏自测</button><button id="display-dark">锁屏自测</button>
+  </div>
   <div id="display-result" role="status" style="font-size:14px;line-height:1.6"></div>
-  <div class="row" style="margin:16px 0"><button id="display-light">亮屏自测</button><button id="display-dark">熄屏自测</button></div>
   <div class="row"><button id="display-close">关闭</button><button class="primary" id="display-apply">使用所选档位</button></div>
 </dialog>
 <dialog id="probe-dialog" aria-labelledby="probe-title">
@@ -2605,13 +2610,17 @@ let displayData;
 function showDisplay() {
   const key = $("display-profile").value;
   $("display-current").textContent = "当前使用" + (displayData.profile === "eco" ? "节能档" : "标准档");
-  $("display-result").innerHTML = ["light", "dark"].map(mode => {
-    const t = displayData.tests[key + "-" + mode], label = mode === "light" ? "亮屏" : "熄屏";
+  const toggle = $("display-toggle"), active = displayData.blackout && displayData.profile === key;
+  toggle.textContent = active ? "已开启" : "未开启";
+  toggle.classList.toggle("primary", !!active);
+  toggle.setAttribute("aria-pressed", String(!!active));
+  $("display-result").innerHTML = ["black","light", "dark"].map(mode => {
+    const t = displayData.tests[key + "-" + mode], label = {black:"黑屏",light:"亮屏",dark:"锁屏"}[mode];
     if (!t) return `<p>${label} · 未验证</p>`;
     const g = t.display.group, group = g == null ? "显示组未知" : g === 0 ? "跟随主屏供电" : "独立显示组 " + g;
     const locked = t.before?.[1] === "true" ? "已锁屏" : t.before?.[1] === "false" ? "未锁屏" : "锁屏状态未知";
     return `<p><b>${label} · ${t.ok ? "通过" : "未通过"} · ${t.hits}/5</b><br>${esc(t.message)}<br><small>${esc(group)} · ${locked} · ${esc(new Date(t.at * 1000).toLocaleString())}</small></p>`;
-  }).join("") + "<small>定时任务仍会按原设置唤醒解锁。</small>";
+  }).join("");
   if (key === "eco" && !displayData.tests["eco-light"]?.ok)
     $("display-result").innerHTML += "<p>通过亮屏自测后即可启用节能档。</p>";
   $("display-apply").disabled = key === displayData.profile || (key === "eco" && !displayData.tests["eco-light"]?.ok);
@@ -2628,11 +2637,24 @@ $("display-open").onclick = async () => {
 };
 $("display-profile").onchange = showDisplay;
 $("display-close").onclick = () => $("display-dialog").close();
-for (const action of ["light", "dark", "apply"]) $("display-" + action).onclick = async () => {
+for (const entry of ["light", "dark", "black", "toggle", "apply"]) $("display-" + entry).onclick = async () => {
+  const profile=$("display-profile").value;
+  let action=entry;
+  if (entry==="toggle") {
+    if (profile!==displayData.profile) return toast("请先使用所选档位");
+    action=displayData.blackout?"disable":"enable";
+    if (action==="enable" && !displayData.tests[profile+"-black"]?.ok) {
+      $("display-black").focus();
+      return alert("请先通过当前档位的黑屏自测。锁屏自测不影响开启。");
+    }
+    if (action==="enable" && !confirm("定时唤醒后自动关闭主屏，结束时重新锁屏。黑屏期间手机仍处于解锁状态，触摸可能生效，请放在安全位置。建议接电使用。开启吗？")) return;
+  }
+  if (action==="black" && !confirm("主屏会暂时关闭，手机保持解锁。请勿触屏，测试结束自动亮屏。继续吗？")) return;
+  if (action==="apply" && displayData.blackout && !confirm("更换档位将关闭定时黑屏运行，继续吗？")) return;
   if (action === "dark" && !confirm("测试会暂时熄屏，可能触发锁屏。结束后会点亮屏幕，请自行解锁。继续吗？")) return;
   const controls = $("display-dialog").querySelectorAll("select, button");
   controls.forEach(el => el.disabled = true);
-  $("display-result").textContent = action === "apply" ? "正在保存…" : "正在检查后台画面和五个点击位置…";
+  $("display-result").textContent = ["apply","enable","disable"].includes(action) ? "正在保存…" : "正在检查后台画面和五个点击位置…";
   try {
     const r = await fetchT("/api/display", 90000, {method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({action, profile:$("display-profile").value})});

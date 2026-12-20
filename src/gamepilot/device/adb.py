@@ -273,13 +273,16 @@ class Device:
         self.shell(f"input {self._d()}keyevent KEYCODE_BACK")
 
     check_input = None  # Engine installs this only while a virtual display is attached.
+    panel_guard = None  # An already unlocked unattended run must not unlock again after interruption.
 
     def _d(self) -> str:
         if self.virtual_display and (self.display is None or self.display <= 0):
             raise DeviceError("后台屏幕不存在，已取消输入")
         if self.display is None:
             return ""
-        if self.unlock_for_input:
+        if self.panel_guard:
+            self.panel_guard()
+        elif self.unlock_for_input:
             self.keep_unlocked()
         if self.check_input:
             self.check_input()

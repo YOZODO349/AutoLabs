@@ -721,7 +721,9 @@ def probe_run():
 
 @app.get("/api/display")
 def display_status():
-    return {"profile": compat.profile(ROOT), "tests": compat.read_json(ROOT / "runs/display-test.json")}
+    current = compat.profile(ROOT)
+    return {"profile": current, "blackout": compat.black_enabled(ROOT, current),
+            "tests": compat.read_json(ROOT / "runs/display-test.json")}
 
 
 class DisplayRequest(BaseModel):
@@ -732,7 +734,7 @@ class DisplayRequest(BaseModel):
 @app.post("/api/display")
 def display_action(req: DisplayRequest):
     eng = engine
-    if req.profile not in compat.PROFILES or req.action not in ("light", "dark", "apply"):
+    if req.profile not in compat.PROFILES or req.action not in ("light", "dark", "black", "enable", "disable", "apply"):
         raise HTTPException(400, "不支持的测试或档位")
     if not eng.dev.direct or not eng.dev.virtual_display:
         raise HTTPException(400, "仅支持手机后台模式")
@@ -745,14 +747,23 @@ def display_action(req: DisplayRequest):
             eng.probing = True
         try:
             with eng.dev_lock:
-                if req.action == "apply":
+                if req.action in ("enable", "disable"):
+                    if req.action == "enable" and (req.profile != compat.profile(ROOT) or not compat.black_passed(ROOT, req.profile)):
+                        raise HTTPException(409, "请先通过当前档位的黑屏自测")
+                    compat.save(ROOT / "config/blackout.json", {"profile": req.profile} if req.action == "enable" else {})
+                elif req.action == "apply":
                     if req.profile == "eco" and not display_status()["tests"].get("eco-light", {}).get("ok"):
                         raise HTTPException(409, "请先通过节能档的亮屏自测")
                     eng.release_device()
+                    if req.profile != compat.profile(ROOT):
+                        compat.save(ROOT / "config/blackout.json", {})
                     compat.save(ROOT / "config/display.json", {"profile": req.profile})
                 else:
                     compat.configure(eng.dev, req.profile)
-                    compat.run(eng, ROOT, req.action == "dark")
+                    if req.action == "black":
+                        compat.run(eng, ROOT, black=True)
+                    else:
+                        compat.run(eng, ROOT, req.action == "dark")
                 return display_status()
         finally:
             effective = compat.profile(ROOT)

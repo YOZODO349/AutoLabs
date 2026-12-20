@@ -111,13 +111,23 @@ def state(dev):
     return (awake[1] if awake else None, locked[1] if locked else None)
 
 
-def run(engine, root, dark=False):
+def black_passed(root, key):
+    result = read_json(root / "runs/display-test.json").get(key + "-black")
+    return isinstance(result, dict) and result.get("ok") is True and result.get("hits") == 5
+
+
+def black_enabled(root, key):
+    return read_json(root / "config/blackout.json").get("profile") == key and black_passed(root, key)
+
+
+def run(engine, root, dark=False, *, black=False):
     dev = engine.dev
     vd = dev.virtual_display
     requested = "eco" if eco_enabled(dev) else "standard"
     result = dict(at=time.time(), profile=requested, dark=dark, hits=0, ok=False,
                   requested=vd, display={}, before=None, after=None)
     slept = False
+    panel = None
     try:
         if not dev.direct or not vd:
             raise DeviceError("仅支持手机后台模式")
@@ -137,7 +147,14 @@ def run(engine, root, dark=False):
             raise DeviceError("请先亮屏并解锁，再开始自测")
         dev.shell(f"am start --display {display} -n {COMPONENT} --ei target {display}", check=False)
         wait_frame(stream, vd, 0)
-        if dark:
+        if black:
+            from .blackout import Panel
+            if not is_target(dev, display):
+                raise DeviceError("无法确认后台测试页")
+            panel = Panel(test=True)
+            panel.start()
+            time.sleep(1.5)
+        elif dark:
             if not is_target(dev, display):
                 raise DeviceError("无法确认后台测试页")
             slept = True
@@ -145,6 +162,8 @@ def run(engine, root, dark=False):
             time.sleep(2)
         result["before"] = state(dev)
         for n, (x, y) in enumerate(POINTS):
+            if panel:
+                panel.check()
             power = state(dev)
             if power != result["before"] or (power[0] not in ("Asleep", "Dozing") if dark
                                               else power != ("Awake", "false")):
@@ -156,6 +175,8 @@ def run(engine, root, dark=False):
             dev.shell(f"input -d {display} tap {px}")
             wait_frame(stream, vd, n + 1, (x, y))
             result["hits"] += 1
+        if panel:
+            panel.check()
         result["frames"] = stream.frames
         result["after"] = state(dev)
         if result["after"] != result["before"]:
@@ -167,15 +188,19 @@ def run(engine, root, dark=False):
                              else "后台屏幕连接失败，请检查 Shizuku 和显示权限")
     finally:
         try:
+            if panel:
+                panel.finish(show=True)
             if slept:
                 dev.shell("input keyevent KEYCODE_WAKEUP", check=False)
         finally:
             engine.release_device(restore_audio=False)
     path = root / "runs/display-test.json"
     history = read_json(path)
-    history[result["profile"] + ("-dark" if dark else "-light")] = result
+    history[result["profile"] + ("-black" if black else "-dark" if dark else "-light")] = result
+    if not dark and not result["ok"] and read_json(root / "config/blackout.json").get("profile") == requested:
+        save(root / "config/blackout.json", {})
     # A failed retest must not silently re-enable eco later without the user applying it again.
-    if not dark and requested == "eco" and not result["ok"] and profile(root) == "eco":
+    if not dark and not black and requested == "eco" and not result["ok"] and profile(root) == "eco":
         save(root / "config/display.json", {"profile": "standard"})
         result["message"] += "。已恢复标准档"
     save(path, history)

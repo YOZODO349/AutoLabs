@@ -1037,6 +1037,8 @@ class Engine:
             boost_msg = power_mod.manager.boost_for_task(self.game_title)
             if boost_msg:
                 self.log(boost_msg)
+        panel = None
+        self.dev.woke_for_input = False
         final = "done"
         try:
             if self.dev.virtual_display:
@@ -1057,6 +1059,23 @@ class Engine:
                 # 开跑前先亮屏解锁（2026-12-12，学 MaaFwApp）：解不开就不往下跑，免得对着进不去的后台屏幕白等几十分钟
                 self.dev._unlock_checked = 0.0
                 self.dev.keep_unlocked()
+                if (managed_power and slot and self.dev.direct and self.dev.woke_for_input
+                        and compat.black_enabled(ROOT, "eco" if compat.eco_enabled(self.dev) else "standard")):
+                    from .blackout import Panel
+                    candidate = Panel()
+                    try:
+                        candidate.start()
+                    except DeviceError:
+                        self.log("主屏无法关闭，本次按原方式运行", "warn")
+                    else:
+                        panel = candidate
+                        def check_panel():
+                            if compat.state(self.dev) != ("Awake", "false"):
+                                raise DeviceError("手机已锁定，停止本轮黑屏操作")
+                            panel.check()
+                        self.dev.panel_guard = check_panel
+                        check_panel()
+                        self.log("定时黑屏运行已开始")
             shots, shot_started = self._shot_items(segment_ids), False
             order = [s["id"] for s in self.segments if s["id"] in segment_ids]
             for seg in self.segments:
@@ -1131,6 +1150,17 @@ class Engine:
                 end_msg = power_mod.manager.finish_task(self.game_title, allow_sleep=False)
                 if end_msg:
                     self.log(end_msg)
+            self.dev.panel_guard = None
+            if panel is not None:
+                panel.finish(show=self._takeover)
+                if not self._takeover:
+                    try:
+                        wake, locked = compat.state(self.dev)
+                        if wake in ("Asleep", "Dozing") and locked == "true":
+                            self.dev.woke_for_input = False
+                            self.log("黑屏运行结束，已重新锁屏")
+                    except (RuntimeError, OSError):
+                        pass
             if self.dev.woke_for_input and not self._takeover:   # 为了让点击进得了虚拟屏点亮过手机屏幕：跑完关回去（会重新锁屏）；接管时不关
                 self.dev.woke_for_input = False
                 try:
