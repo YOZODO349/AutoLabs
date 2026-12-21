@@ -378,10 +378,13 @@ class Device:
     def foreground_package(self) -> str | None:
         if self.display is not None:    # the app on top of the virtual display, not of the tablet's own screen
             out = self.shell("dumpsys activity activities | grep -E '^Display #|ResumedActivity'", check=False)
-            # 只认这块屏自己那段里的 topResumedActivity；最后那行不带 top 的 ResumedActivity 是全局的（常是主屏上的应用），
-            # 虚拟屏是空的时候旧写法会把它当成虚拟屏上的（2026-12-02：游戏在主屏上，却记「游戏已经在前台」，干等 150 秒）
-            block = re.search(rf"^Display #{self.display} .*?(?=^Display #|\Z)", out, re.M | re.S)
-            m = re.search(r"topResumedActivity=.*? ([\w.]+)/", block.group(0)) if block else None
+            # Stay inside the requested display. Never use the unqualified global ResumedActivity.
+            block = re.search(rf"^Display #{self.display}(?=\D|$).*?(?=^Display #|\Z)", out, re.M | re.S)
+            if not block:
+                return None
+            section = block.group(0)
+            key = "topResumedActivity" if "topResumedActivity" in section else "mResumedActivity"
+            m = re.search(rf"^\s*{key}\s*[:=].*? ([\w.]+)/", section, re.M)
             return m.group(1) if m else None
         m = re.search(r"mCurrentFocus=.*?\s([\w.]+)/",
                       self.shell("dumpsys window | grep mCurrentFocus", check=False))

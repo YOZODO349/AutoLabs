@@ -207,27 +207,90 @@ def run(engine, root, dark=False, *, black=False):
     return result
 
 
+def _interruption(owner):
+    if not owner:
+        return "无法确认后台屏幕上的应用", "请检查游戏是否仍在后台屏幕，再点「继续」"
+    if owner == "com.taptap" or owner.startswith("com.taptap."):
+        return (f"TapTap（{owner}）占用了后台屏幕",
+                "请先关闭 TapTap 的弹窗或取消自动跳转，再点「继续」")
+    if owner in {"android", "com.android.systemui", "com.android.permissioncontroller",
+                 "com.google.android.permissioncontroller", "com.android.intentresolver"}:
+        return f"系统界面（{owner}）占用了后台屏幕", "请手动处理系统提示，再点「继续」"
+    return f"其他应用（{owner}）占用了后台屏幕", "请关闭该应用的弹窗或取消自动跳转，再点「继续」"
+
+
 class FrameGuard:
-    """A still page may be valid indefinitely. Confirm departure twice, without using old pixels meanwhile."""
-    def __init__(self):
+    """Only resume recognition on a verified, newly delivered game frame."""
+    WAIT_S = 6
+
+    def __init__(self, log=None, check_stop=None):
         self.checked_at = -1.0
         self.invalid = False
+        self.recoveries = 0
+        self.log = log or (lambda text: None)
+        self.check_stop = check_stop or (lambda: None)
 
-    def check(self, stream, age, dev, package):
-        if not stream.alive() or self.invalid:
-            raise DeviceError("后台画面已失效，停止操作")
+    def _fail(self, text):
+        self.invalid = True
+        raise DeviceError(text)
+
+    def _verify(self, stream, dev, display):
+        self.check_stop()
+        if (self.invalid or not stream.alive() or getattr(dev, "display", None) != display
+                or getattr(stream, "display_id", display) != display):
+            self._fail("后台画面已失效，停止操作")
+
+    def check(self, stream, age, dev, package, *, before_input=False):
+        display = getattr(dev, "display", None)
+        self._verify(stream, dev, display)
         now = time.monotonic()
-        if age < 2 or now - self.checked_at < 1:
-            return
+        # Also sample moving screens. Always check at dispatch, including direct taps/swipes/back.
+        if not before_input and now - self.checked_at < (2 if age < 2 else 1):
+            return False
         count = stream.frames
         self.checked_at = now
-        for attempt in range(2):
+        owner = dev.foreground_package()
+        self._verify(stream, dev, display)
+        if owner == package:
+            return False
+        if not owner and not before_input:
+            # An empty display at launch and a genuinely still page are both valid.
+            if age < 2 or dev.is_running(package):
+                return False
+            time.sleep(.5)
+            self._verify(stream, dev, display)
             owner = dev.foreground_package()
-            if owner == package or (not owner and dev.is_running(package)):
-                return
-            if not attempt:
-                time.sleep(.5)
-            if stream.frames != count:
-                return
-        self.invalid = True
-        raise DeviceError("画面停滞且游戏已离开后台屏幕，停止操作")
+            if not owner:
+                if stream.frames != count or dev.is_running(package):
+                    return True
+                self._fail("游戏已离开后台屏幕，未检测到游戏进程。请重新启动游戏")
+            if owner == package:
+                return True
+
+        reason, hint = _interruption(owner)
+        self.log(f"{reason}，已暂停操作，等待游戏返回")
+        deadline = time.monotonic() + self.WAIT_S
+        returned_at = None
+        while time.monotonic() < deadline:
+            time.sleep(.4)
+            self._verify(stream, dev, display)
+            current = dev.foreground_package()
+            self._verify(stream, dev, display)
+            if current != package:
+                returned_at = None
+                if current and current != owner:
+                    owner = current
+                    reason, hint = _interruption(owner)
+                    self.log(f"{reason}，继续等待游戏返回")
+                continue
+            if returned_at is None:
+                returned_at = stream.frames
+            elif stream.frames > returned_at:
+                if before_input:
+                    self._fail(f"{reason}。游戏已返回，已取消遮挡前的操作，请点「继续」重新识别")
+                self.recoveries += 1
+                self.log("游戏已回到后台屏幕，已收到新画面，继续识别")
+                return True
+        if returned_at is not None:
+            self._fail(f"{reason}。游戏已返回但未能确认新画面，停止操作。请点「继续」重试")
+        self._fail(f"{reason}，已停止操作。{hint}")

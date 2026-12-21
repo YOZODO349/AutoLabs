@@ -141,7 +141,7 @@ public class EngineService extends Service {
         PendingIntent pi = PendingIntent.getBroadcast(c, 1, new Intent(c, WakeReceiver.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         long at = System.currentTimeMillis() + 10 * 60_000L;
-        if (am.canScheduleExactAlarms()) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
         } else {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);

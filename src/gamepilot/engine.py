@@ -260,7 +260,7 @@ class Engine:
             stream.start()
             self.stream, self.dev.display = stream, stream.display_id
             if vd:
-                self._guard = compat.FrameGuard()
+                self._guard = compat.FrameGuard(self.log, self.check_stop)
                 self.dev.check_input = self._check_input
                 if not self.dev.display or self.dev.display < 0:
                     self.release_device()
@@ -282,7 +282,8 @@ class Engine:
         if img is None:
             raise DeviceError("后台还没有画面，已取消输入")
         compat.check_size(self.dev.virtual_display, img.shape[1], img.shape[0])
-        self._guard.check(stream, age, self.dev, self.tasks.PACKAGE)
+        if not self.probing:
+            self._guard.check(stream, age, self.dev, self.tasks.PACKAGE, before_input=True)
 
     def release_device(self, *, restore_audio: bool = True) -> None:
         with self.dev_lock:
@@ -374,8 +375,11 @@ class Engine:
             if img is None:     # nothing has been started on the virtual display yet
                 return np.zeros((self.dev.height, self.dev.width, 3), np.uint8)
             compat.check_size(vd, img.shape[1], img.shape[0])
-            if self.running() and not self.probing:
-                self._guard.check(self.stream, age, self.dev, self.tasks.PACKAGE)
+            if self.running() and not self.probing and self._guard.check(self.stream, age, self.dev, self.tasks.PACKAGE):
+                img, _ = self.stream.latest()
+                if img is None:
+                    raise DeviceError("后台画面流已断开，已停止本轮操作")
+                compat.check_size(vd, img.shape[1], img.shape[0])
             # ScreenStream replaces an ndarray on each new frame. Reuse only that exact object.
             source, scaled = self._scaled
             if source is not img:
@@ -532,9 +536,13 @@ class Engine:
     def tap(self, x: int, y: int, label: str = "") -> None:
         """Tap, but never while the spinner is showing, and never into a global pop-up (closed first)."""
         t0 = time.monotonic()
+        guard = getattr(self, "_guard", None)
+        generation = guard.recoveries if guard else 0
         cleared = 0
         while True:
             frame = self.frame()
+            if guard and guard.recoveries != generation:
+                raise DeviceError("游戏已返回，已取消遮挡前的点击，请点「继续」重新识别")
             if self.busy(frame):
                 self.check_stop()
                 if time.monotonic() - t0 > self.SPINNER_LIMIT_S:
