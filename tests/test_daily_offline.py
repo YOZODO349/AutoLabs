@@ -79,6 +79,31 @@ def test_after_midnight_still_same_game_day_and_missed_logins():
     assert [s["state"] for s in old["slots"]] == ["missed", "missed"]
 
 
+def test_report_targets_survive_retries_and_success():
+    day = "2026-11-29"
+    def attempt(at, label, **kw):
+        return {**run(ts(day, at), label, **kw), "dir": "20261129_" + at.replace(":", "") + "00"}
+
+    first = attempt("05:01", "05:01 定时", boot="done", guild="failed", arena="failed")
+    again = attempt("05:08", "05:01 补跑", boot="done", guild="failed")
+    fixed = attempt("05:20", "续接", boot="done", guild="done", arena="done")
+    other = attempt("22:30", "22:30 定时", boot="done", mail="failed", tasks="done")
+    manual = attempt("23:10", "手动", extra="failed")
+    runs = [other, again, first, manual]
+    def view():
+        return daily.build_day(runs, SCHEDULE, SEGMENTS, 5, day, ts(day, "23:59"))
+
+    dawn, night = view()["slots"]
+    assert [r["dir"] for r in dawn["runs"]] == [first["dir"], again["dir"]]
+    assert [x["run"] for x in dawn["segments"]] == [first["dir"], again["dir"], first["dir"]]
+    assert night["segments"][1]["run"] == other["dir"]
+    assert view()["extra"][0]["run"] == manual["dir"]
+    runs.append(fixed)
+    dawn = view()["slots"][0]
+    assert dawn["state"] == "fixed" and dawn["segments"][1]["run"] == fixed["dir"]
+    assert [r["dir"] for r in dawn["runs"]] == [first["dir"], again["dir"], fixed["dir"]]
+
+
 def test_history_newest_first():
     h = daily.build_history([], SCHEDULE, SEGMENTS, 5, ts("2026-11-29", "12:00"), days=3)
     assert [x["day"] for x in h] == ["2026-11-29", "2026-11-28", "2026-11-27"]

@@ -208,11 +208,16 @@ main { min-height: 0; display: grid; background: var(--sunk); }
 .meter { height: 7px; border-radius: 3px; background: var(--hover); overflow: hidden; display: flex; gap: 1px; }
 .meter i { display: block; height: 100%; background: var(--ok); }
 .meter i.bad { background: var(--bad); }
-.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
-.week button { padding: 7px 2px 8px; display: grid; gap: 6px; justify-items: center; font-size: 11.5px; color: var(--muted); border-radius: 9px; border-color: var(--line); }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.week button { padding: 7px 2px 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: center; align-content: start; font-size: 11.5px; color: var(--muted); border-radius: 9px; border-color: var(--line); }
 .week button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 650;
   box-shadow: 0 0 0 1px var(--accent) inset; }
-.week .cells { display: flex; gap: 3px; }
+.week .cells { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; max-width: 100%; min-width: 0; }
+@media (max-width: 389px) {
+  .week { gap: 3px; }
+  .week button { font-size: 11px; padding-inline: 1px; }
+  .week .cells .cell { width: 9px; height: 9px; }
+}
 .cell { width: 12px; height: 12px; border-radius: 3px; background: var(--line); display: inline-block; }
 .cell.ok { background: var(--ok); } .cell.bad { background: var(--bad); }
 .cell.todo { background: none; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
@@ -273,7 +278,9 @@ ul.segl details[open] > summary::after { rotate: 90deg; }
 .segl ol li.k-ok::before, .segl ol li.k-bad::before { background: currentColor; }
 .segl ol li span { color: var(--text); }
 .segl ol li em { display: block; font-style: normal; font-size: 11.5px; color: var(--muted); }
-.slot-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 2px 14px 12px; }
+.slot-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 4px 14px 12px; }
+.slot-foot .report { margin-right: auto; }
+.slot-foot button.small { min-height: 34px; }
 .seg-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 14px 10px; }
 .seg-chips button { font-size: 13px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--muted); }
 .seg-chips button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); font-weight: 600; }
@@ -380,7 +387,7 @@ ol.steps li.s-running::before { animation-delay: var(--beat, 0s) !important; }
 @media (prefers-reduced-motion: no-preference) { #doing li.s-running::before { animation: pulse 1s infinite alternate; } }
 #logbox { display: grid; gap: 8px; min-height: 0; }
 #log { max-height: 46vh; min-height: 120px; }
-.log-head { display: flex; align-items: center; gap: 12px; }
+.log-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .log-head label { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; cursor: pointer; }
 .log-head label:first-of-type { margin-left: auto; }
 #log { overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
@@ -401,7 +408,21 @@ ol.steps li.s-running::before { animation-delay: var(--beat, 0s) !important; }
   box-shadow: inset 3px 0 0 var(--bad); border-radius: 10px; padding: 10px 12px 10px 14px; display: grid; gap: 5px; font-size: 13px; }
 #fault a { color: var(--accent); }
 #fault { min-width: 0; overflow-wrap: anywhere; }      /* 长路径 / 长句子自己折行，别把右栏和整页撑宽 */
-#fault .ask { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } #fault .ask > * { min-width: 0; }
+.report-dialog-body { display: grid; gap: 10px; overflow-wrap: anywhere; min-width: 0; margin: 12px 0; }
+.report-choice { display: grid; gap: 4px; text-align: left; padding: 10px 12px; }
+.report-choice small { color: var(--muted); }
+#report-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#report-actions > * { min-width: 0; }
+#report-actions .out { flex-basis: 100%; }
+button.report { color: var(--accent); font-weight: 600; }
+button.report-link { font: inherit; text-align: left; color: var(--bad); border: 0; background: none;
+  padding: 2px 0; min-height: 26px; overflow-wrap: anywhere; white-space: normal; }
+button.report-link b { font-weight: 600; font-size: 12px; color: var(--accent); margin-left: 8px; white-space: nowrap; }
+button.report-state { border: 0; min-height: 28px; text-decoration: underline; text-underline-offset: 3px; }
+button.res.report-state { background: transparent; padding: 0; }
+#log .report-link { min-height: 30px; }
+#st-title .report-link { padding: 0; font-weight: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.segl .nm, .segl ol li span, ol.steps li span, .seg-head .nm { overflow-wrap: anywhere; min-width: 0; }
 .out { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
 .fx { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
 #fault code { font-size: 12.5px; background: var(--hover); padding: 1px 6px; border-radius: 5px; }
@@ -1096,6 +1117,11 @@ dialog.sheet:not([open]) { display: none; }
     </div>
   </form>
 </dialog>
+<dialog id="report-dialog" aria-labelledby="report-title">
+  <h3 id="report-title">报告日志</h3>
+  <div id="report-body" class="report-dialog-body"></div>
+  <form method="dialog" class="row"><button type="submit">关闭</button></form>
+</dialog>
 <dialog id="item-sheet" class="sheet" aria-labelledby="sheet-title">
   <div class="sheet-head"><h3 id="sheet-title"></h3><small class="autosave" id="sheet-autosave" hidden>关闭自动保存</small><button type="button" class="ghost icon" id="sheet-close" aria-label="关闭">
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
@@ -1126,7 +1152,7 @@ dialog.sheet:not([open]) { display: none; }
       <div class="view-head"><h2 class="vh">任务</h2>
         <button type="button" class="small" id="log-toggle" aria-expanded="false" aria-controls="logbox">日志</button></div>
       <div id="logbox" hidden>
-        <div class="log-head"><h2>运行日志</h2><label><input type="checkbox" id="log-quiet">只看警告</label></div>
+        <div class="log-head"><h2>运行日志</h2><button type="button" class="small report" id="log-report" hidden>报告日志</button><label><input type="checkbox" id="log-quiet">只看警告</label></div>
         <div id="log" role="log" aria-label="运行日志"></div>
       </div>
       <div id="plan"><p class="today-empty">读取中…</p></div>
@@ -1327,7 +1353,8 @@ function isOpen(s) {
 // 查阅栏最上面：这一轮（正在跑 / 刚跑完的）每段做到哪一步。只看，不能勾（用户 2026-12-04）；配置栏没勾的步不列
 function renderFlow(st) {
   const segs = st.segments, box = $("run-now"), show = st.status !== "idle";
-  const key = JSON.stringify([segs, st.status, st.label, st.shots]) + JSON.stringify([...opened]);
+  const run = currentRun(st);
+  const key = JSON.stringify([run, segs, st.status, st.label, st.shots, !!st.fault]) + JSON.stringify([...opened]);
   if (key === flowKey) return;
   flowKey = key;
   keepBeat();
@@ -1339,7 +1366,8 @@ function renderFlow(st) {
   const list = segs.filter(s => s.status !== "off");
   const st2 = { done: "done", incomplete: "failed", stopped: "stopped", running: "running" }[st.status] || "pending";
   box.innerHTML = `<article class="slot run-card ${running ? "running" : ""}">
-    <div class="run-head"><b>${running ? "正在运行" : "上一轮"}</b><span>${esc(st.label || "手动")}</span><span class="tag s-${st2}">${esc(TITLE[st.status])}</span></div>
+    <div class="run-head"><b>${running ? "正在运行" : "上一轮"}</b><span>${esc(st.label || "手动")}</span>
+      ${hasError(st) && run ? reportButton(run, TITLE[st.status] + " · 报告日志", `tag s-${st2} report-state`) : `<span class="tag s-${st2}">${esc(TITLE[st.status])}</span>`}</div>
     <div class="run-segs">${list.map(s => {
       const steps = s.steps.filter(t => t.status !== "off");
       const finished = steps.filter(t => ["done", "skipped"].includes(t.status)).length;
@@ -1348,13 +1376,13 @@ function renderFlow(st) {
       <div class="seg-head">
         <span class="nm">${esc(s.name)}</span>
         ${steps.length ? `<span class="count">${finished}/${steps.length}</span>` : ""}
-        <span class="tag s-${s.status}">${LABEL[s.status] || esc(s.status)}</span>
+        ${segTri(s.status) === "bad" && run ? reportButton(run, LABEL[s.status], `tag s-${s.status} report-state`) : `<span class="tag s-${s.status}">${LABEL[s.status] || esc(s.status)}</span>`}
         ${steps.length ? `<button type="button" class="fold" data-fold="${s.id}" aria-expanded="${open}"
           aria-controls="st-${s.id}" aria-label="${open ? "收起" : "展开"}「${esc(s.name)}」的步骤"></button>` : ""}
       </div>
       <ol class="steps" id="st-${s.id}" ${open ? "" : "hidden"}>${steps.map(t =>
-        `<li class="s-${t.status}"><span>${esc(t.name)}${t.detail ? `<em class="s-${t.status}">${esc(t.detail)}</em>` : ""}</span></li>`).join("")}</ol>
-      ${s.detail ? `<div class="seg-detail">${esc(s.detail)}</div>` : ""}
+        `<li class="s-${t.status}"><span>${stepText(run, t)}</span></li>`).join("")}</ol>
+      ${s.detail && !(open && steps.some(t => t.status === "failed" && t.detail === s.detail)) ? `<div class="seg-detail">${reportText(run, s.detail)}</div>` : ""}
     </article>`;
     }).join("")}</div></article>`;
   if (past) sc.scrollTop += $("today").getBoundingClientRect().top - below;
@@ -1464,7 +1492,13 @@ function render(st) {
   $("bar").firstElementChild.style.width = idle ? "0" : `${(finished / steps.length) * 100}%`;
   $("bar").className = "bar " + ({ done: "done", incomplete: "bad", stopped: "bad" }[st.status] || "");
   $("st-count").textContent = idle ? "" : `${finished} / ${steps.length} 步`;
-  $("st-title").textContent = st.background ? "查看配置" : TITLE[st.status];
+  const run = currentRun(st), failed = ["incomplete", "stopped"].includes(st.status);
+  const title = st.background ? "查看配置" : TITLE[st.status];
+  const titleRun = !st.background && failed ? run : "";
+  if ($("st-title").textContent !== title || $("st-title").dataset.run !== titleRun) {
+    $("st-title").dataset.run = titleRun;
+    $("st-title").innerHTML = reportText(titleRun, title, false);
+  }
   $("st-title").className = "s-" + ({ done: "done", incomplete: "failed", stopped: "stopped", running: "running" }[st.status] || "pending");
   const secs = st.started_at ? Math.round((st.finished_at || st.now) - st.started_at) : 0;
   const took = `用时 ${Math.floor(secs / 60)} 分 ${secs % 60} 秒`;
@@ -1480,11 +1514,13 @@ function render(st) {
   renderDoing(st);
   if ($("upd-dialog").open) renderUpdateUI();
 
-  const key = st.log.length + ":" + (st.log.at(-1)?.t ?? "") + (st.log.at(-1)?.text ?? "");
+  const key = run + ":" + st.log.length + ":" + (st.log.at(-1)?.t ?? "") + (st.log.at(-1)?.text ?? "");
   if (key !== lastLogKey) {
     lastLogKey = key;
     const box = $("log"), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
-    box.innerHTML = st.log.map(l => `<div class="${l.level}"><time>${l.t}</time>${esc(l.text)}</div>`).join("");
+    $("log-report").hidden = !run || !st.log.length;
+    $("log-report").dataset.export = run;
+    box.innerHTML = st.log.map(l => `<div class="${l.level}"><time>${l.t}</time>${l.level === "error" ? reportText(run, l.text) : esc(l.text)}</div>`).join("");
     if (stick) box.scrollTop = box.scrollHeight;
   }
   guideAuto();
@@ -1508,37 +1544,37 @@ function renderPending(p, reachable) {
   $("pending-drop").onclick = () => { if (confirm("忽略这些未完成项？")) post("/api/pending/clear"); };
 }
 
+// 运行中的记录、已结束的记录和补跑必须指向各自的目录。没有记录时不借用当前故障。
+const runId = id => /^\d{8}_\d{6}$/.test(id || "") ? id : "";
+const hasError = r => r.fault || ["incomplete", "stopped", "failed"].includes(r.status)
+  || r.segments.some(s => ["failed", "stopped"].includes(s.status));
+const currentRun = st => runId(st.run || st.fault?.run);
+function reportButton(ids, label = "报告日志", cls = "small report") {
+  return ids ? `<button type="button" class="${cls}" data-export="${esc(ids)}" aria-haspopup="dialog" title="报告日志">${esc(label)}</button>` : "";
+}
+function reportText(id, text, hint = true) {
+  return id ? `<button type="button" class="report-link" data-export="${esc(id)}" aria-haspopup="dialog" title="报告日志">${esc(text)}${hint ? "<b>报告日志</b>" : ""}</button>` : esc(text);
+}
+function stepText(id, step) {
+  if (!id || segTri(step.status) !== "bad") return esc(step.name) + (step.detail ? `<em>${esc(step.detail)}</em>` : "");
+  return step.detail ? `${esc(step.name)}<em>${reportText(id, step.detail)}</em>` : reportText(id, step.name);
+}
 let faultKey = "";
 function renderFault(f) {
   const key = JSON.stringify(f);
   if (key === faultKey) return;
   faultKey = key;
   $("fault").hidden = !f;
-  if (!f) return;
-  $("fault").innerHTML = `<strong class="s-failed">故障：${esc(f.segment)}${f.step ? " · " + esc(f.step) : ""}</strong>
-    <div>${esc(f.reason)}</div>
-    <div class="ask">
-      ${exportCtl(f.run || "", "fault-out", true)}</div>`;
+  if (!f) { $("fault").replaceChildren(); return; }
+  const run = runId(f.run);
+  $("fault").innerHTML = `<strong class="s-failed">${reportText(run, "故障：" + f.segment + (f.step ? " · " + f.step : ""), false)}</strong>
+    <div>${esc(f.reason)}</div><div>${reportButton(run, "报告日志", "small primary")}</div>`;
 }
-// 导出故障包（用户 2026-12-10：截图不给用户看，直接压成 zip 导出）：当前的故障，或「逐轮记录」里出过故障的那一轮
-const exportMsg = new Map();   // 哪一轮导出过、存在哪（逐轮记录每隔几秒重画，重画后照旧显示）
-const exportIssue = new Map(); // 那一轮预填好的 GitHub Issue 地址（用户 2026-12-13：故障报告走 GitHub Issue，附上压缩包）
-const exportFile = new Map();  // 那一轮的 zip 从哪取（用户 2026-12-14：玩家找不到「下载/AutoLabs/」，一键发到微信 / QQ）
-// 发故障包：手机 App 交给系统分享面板（新 App 才有 shareFile）；浏览器里能分享文件的用 Web Share
+
+// 独立对话框保留打包进度，概览轮询刷新、切到下一轮都不会改动已选的报告。
 const appShare = () => typeof androidBridge()?.shareFile === "function";
 const webShare = () => { try { return !!navigator.canShare?.({ files: [new File([""], "a.zip", { type: "application/zip" })] }); } catch { return false; } };
-const canShareFault = () => appShare() || webShare();
-function exportCtl(run, id, primary = false) {
-  const msg = exportMsg.get(run) || "", issue = exportIssue.get(run) || "", file = exportFile.get(run), share = canShareFault();
-  return `<button type="button" class="small${primary ? " primary" : ""}" data-export="${esc(run)}" data-out="${esc(id)}">报告日志</button>
-    <span class="out" id="${esc(id)}" role="status">${esc(msg)}</span>
-    <span class="copy" ${msg ? "" : "hidden"}><button type="button" class="small" command="--copy" commandfor="${esc(id)}">复制位置</button><span class="tip" role="status"></span></span>
-    <button type="button" class="small primary" data-share="${esc(run)}" data-out="${esc(id)}" ${file && share ? "" : "hidden"}>发到微信 / QQ</button>
-    <button type="button" class="small${share ? "" : " primary"}" data-issue="${esc(run)}" ${issue ? "" : "hidden"}>去 GitHub 反馈</button>`;
-}
-async function shareFault(run, out) {
-  const f = exportFile.get(run);
-  if (!f) return;
+async function shareFault(f, out) {
   try {
     if (appShare()) {
       const err = androidBridge().shareFile(f.file, f.name);
@@ -1551,35 +1587,53 @@ async function shareFault(run, out) {
     if (err?.name !== "AbortError") out.textContent = "发送失败：" + err.message;
   }
 }
-document.addEventListener("click", e => {
-  const url = exportIssue.get(e.target.closest("[data-issue]")?.dataset.issue ?? "-");
-  if (!url) return;
-  if (hasAndroidUpdater()) androidBridge().openInBrowser(url);
-  else window.open(url, "_blank", "noopener");
-});
-document.addEventListener("click", e => {
-  const btn = e.target.closest("[data-share]");
-  if (btn) shareFault(btn.dataset.share, $(btn.dataset.out));
-});
-document.addEventListener("click", async e => {
-  const btn = e.target.closest("[data-export]");
-  if (!btn) return;
-  const run = btn.dataset.export, box = btn.parentElement, out = $(btn.dataset.out), copyBox = out.nextElementSibling;
-  const shareBtn = box.querySelector("[data-share]"), issueBtn = box.querySelector("[data-issue]");
-  btn.disabled = true; out.textContent = "正在打包…"; copyBox.hidden = true; shareBtn.hidden = true; issueBtn.hidden = true;
+async function exportReport(run) {
+  const box = $("report-body"), dialog = $("report-dialog");
+  box.innerHTML = `<div id="report-actions"><span class="out" id="report-out" role="status">正在打包…</span>
+    <span class="copy" hidden><button type="button" class="small" command="--copy" commandfor="report-out">复制位置</button><span class="tip" role="status"></span></span>
+    <button type="button" class="small primary" data-share hidden>发到微信 / QQ</button>
+    <button type="button" class="small" data-issue hidden>去 GitHub 反馈</button></div>`;
+  const out = $("report-out"), share = box.querySelector("[data-share]"), issue = box.querySelector("[data-issue]");
   try {
     const r = await (await fetchT("/api/fault/export", 60000, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ run }) })).json();
+    if (!out.isConnected || !dialog.open) return;
     if (!r.ok) throw new Error(r.error || "导出失败");
-    if (r.issue) { exportIssue.set(run, r.issue); issueBtn.hidden = false; }
-    if (r.saved) { out.textContent = r.saved; copyBox.hidden = false; exportMsg.set(run, r.saved); }
-    else out.innerHTML = `<a href="${esc(r.url)}" download>${esc(r.name)}</a>（点它下载）`;
-    if (r.file && canShareFault()) {
-      exportFile.set(run, { file: r.file, name: r.name }); shareBtn.hidden = false;
-      if (appShare()) shareFault(run, out);   // 手机上一点就直接弹出分享面板，选微信 / QQ 发出去
+    if (r.saved) { out.textContent = r.saved; out.nextElementSibling.hidden = false; }
+    else out.innerHTML = `<a href="${esc(r.url)}" download>${esc(r.name)}（点它下载）</a>`;
+    if (r.issue) {
+      issue.hidden = false;
+      issue.onclick = () => hasAndroidUpdater() ? androidBridge().openInBrowser(r.issue) : window.open(r.issue, "_blank", "noopener");
     }
-  } catch (err) { out.textContent = "导出失败：" + err.message; }
-  btn.disabled = false;
+    if (r.file && (appShare() || webShare())) {
+      share.hidden = false;
+      share.onclick = () => shareFault(r, out);
+      if (appShare()) share.click();
+    }
+  } catch (err) {
+    if (!out.isConnected || !dialog.open) return;
+    out.textContent = "导出失败：" + err.message;
+    out.parentElement.insertAdjacentHTML("beforeend", reportButton(run, "重试"));
+  }
+}
+document.addEventListener("click", e => {
+  const btn = e.target.closest("[data-export]");
+  if (!btn) return;
+  e.preventDefault();   // 失败原因在 summary 中，报告日志不展开或收起步骤
+  const ids = btn.dataset.export.split(" ").filter(runId);
+  if (!ids.length) return;
+  const dialog = $("report-dialog"), box = $("report-body");
+  if (ids.length === 1) exportReport(ids[0]);
+  else {
+    const rows = (dayData?.runs || []).filter(r => ids.includes(r.dir));
+    box.innerHTML = `<p>选择要报告的运行记录</p>` + rows.map((r, i) => {
+      const failed = r.segments.filter(s => segTri(s.status) === "bad").map(s => s.name).join("、");
+      const kind = r.label.replace(/^\d{1,2}:\d{2} /, "");
+      return `<button type="button" class="report-choice" data-export="${esc(r.dir)}"><b>${esc(r.at)} · ${esc(kind)} · 第 ${i + 1} 条</b>
+        <small>${esc(failed || r.message || "运行日志")}</small></button>`;
+    }).join("");
+  }
+  if (!dialog.open) dialog.showModal();
 });
 
 // copy button (Invoker Commands, with a click fallback for browsers without them)
@@ -1901,15 +1955,16 @@ function untilText(time, nowSec) {
 function todoOf(s) { return s.segments.filter(x => !["done", "unimpl", "running"].includes(x.status)).map(x => x.id); }
 function segRow(slotId, x) {
   const k = x.fixed ? "ok" : segTri(x.status), key = `${slotId}/${x.id}`;
-  const sub = k === "bad" && x.detail ? `<small class="why">${esc(x.detail)}</small>` : "";
+  const run = runId(x.run);
+  const sub = k === "bad" && x.detail ? `<small class="why">${reportText(run, x.detail)}</small>` : "";
   const dot = `<span class="dot k-${k}"></span><span class="nm">${esc(x.name)}${sub}</span>`;
-  const res = `<span class="res k-${k}">${TRI_TEXT[k]}</span>`;
+  const res = k === "bad" && run ? reportButton(run, TRI_TEXT[k], "res k-bad report-state") : `<span class="res k-${k}">${TRI_TEXT[k]}</span>`;
   if (!x.steps.some(t => t.status !== "off")) return `<li><div class="row">${dot}${res}</div></li>`;
   const steps = x.steps.filter(t => t.status !== "off");
   const doneSteps = steps.filter(t => ["done", "skipped"].includes(t.status)).length;
   return `<li><details data-key="${esc(key)}" ${openDetails.has(key) ? "open" : ""}>
     <summary>${dot}<span class="res steps-n">${doneSteps}/${steps.length} 步</span>${res}</summary>
-    <ol>${steps.map(t => `<li class="k-${segTri(t.status)}"><span>${esc(t.name)}${t.detail ? `<em>${esc(t.detail)}</em>` : ""}</span></li>`).join("")}</ol>
+    <ol>${steps.map(t => `<li class="k-${segTri(t.status)}"><span>${stepText(run, t)}</span></li>`).join("")}</ol>
   </details></li>`;
 }
 function meter(done, bad, total) {
@@ -1924,6 +1979,9 @@ function renderDay(d) {
   keepBeat();
   const nowSec = lastState?.now || Date.now() / 1000;
   const slots = d.slots, ran = slots.filter(s => s.runs.length).length;
+  // 补跑成功后保留首次故障。一个场次可以有多次失败，段和步骤则精确指向展示结果的那轮。
+  const reports = new Set(d.runs.filter(hasError).map(r => runId(r.dir)).filter(Boolean));
+  const otherReports = new Set(reports);
   itemsLatest = d.runs.findLast(r => r.shots?.length)?.dir || "";
   const pct = d.total ? Math.round(d.done / d.total * 100) : 0;
   const count = st => slots.flatMap(s => s.segments).filter(x => st.includes(x.status)).length;
@@ -1947,25 +2005,32 @@ function renderDay(d) {
         <span class="slot-state st-todo">${TRI_TEXT.todo}</span><span class="slot-frac"></span>
         <span class="slot-name">已全部关闭</span></div></article>`);
     const tri = slotTri(s.state);
+    const ids = s.runs.map(r => r.dir).filter(id => reports.has(id));
+    ids.forEach(id => otherReports.delete(id));
+    const reportIds = ids.join(" ");
     const state = s.state === "upcoming" ? `${TRI_TEXT.todo} · ${untilText(s.time, nowSec)}` : TRI_TEXT[tri];
     const todo = todoOf(s).filter(id => id !== "boot");
     const canRedo = d.is_today && !running && todo.length && s.state !== "upcoming";
     html += `<article class="slot ${tri}">
       <div class="slot-head">
         <div class="slot-time">${s.manual ? "一键" : esc(s.time)}<small>${s.manual ? "手动" : `第 ${i + 1} 次`}</small></div>
-        <span class="slot-state st-${tri}">${esc(state)}</span>
+        ${tri === "bad" && reportIds ? reportButton(reportIds, state, "slot-state st-bad report-state") : `<span class="slot-state st-${tri}">${esc(state)}</span>`}
         <span class="slot-frac">${s.done} / ${s.total} 段</span>
       </div>
       ${meter(s.done, bad, s.total)}
       <ul class="segl">${s.segments.map(x => segRow(s.id, x)).join("")}</ul>
       ${slotItems(d, s)}
-      ${canRedo ? `<div class="slot-foot"><button type="button" class="small" data-redo="${s.id}" ${reachable ? "" : 'disabled title="' + DEV + '未连接"'}>补跑 ${todo.length} 段</button></div>` : ""}
+      ${reportIds || canRedo ? `<div class="slot-foot">
+        ${reportButton(reportIds, ids.length > 1 ? `报告日志（${ids.length} 次）` : "报告日志")}
+        ${canRedo ? `<button type="button" class="small" data-redo="${s.id}" ${reachable ? "" : 'disabled title="' + DEV + '未连接"'}>补跑 ${todo.length} 段</button>` : ""}
+      </div>` : ""}
     </article>`;
   });
-  if (d.extra.length)
+  if (d.extra.length || otherReports.size)
     html += `<article class="slot"><div class="slot-head"><div class="slot-time">其他</div>
       <span class="slot-name">手动</span></div>
-      <ul class="segl">${d.extra.map(x => segRow("extra", x)).join("")}</ul></article>`;
+      <ul class="segl">${d.extra.map(x => segRow("extra", x)).join("")}</ul>
+      ${otherReports.size ? `<div class="slot-foot">${reportButton([...otherReports].join(" "))}</div>` : ""}</article>`;
   const box = $("today"), sc = $("v-home"), top = sc.scrollTop;
   box.innerHTML = html;
   sc.scrollTop = top;
@@ -2968,13 +3033,13 @@ function renderDoing(st) {
   const seg = st.segments.find(s => s.status === "running");
   if (!seg) return;                       // 两段之间：先留着刚做完的那段
   const list = st.segments.filter(s => s.status !== "off"), steps = seg.steps.filter(t => t.status !== "off");
-  const last = st.log.at(-1)?.text || "", key = JSON.stringify([seg, last]);
+  const last = st.log.at(-1), run = currentRun(st), key = JSON.stringify([run, seg, last]);
   if (key === doingKey) return;
   doingKey = key;
   box.hidden = false;
   box.innerHTML = `<div class="dg-head"><b>正在做 · ${esc(seg.name)}</b><span>第 ${list.indexOf(seg) + 1} / ${list.length} 项</span></div>
-    ${steps.length ? `<ol>${steps.map(t => `<li class="s-${t.status}"><span>${esc(t.name)}${t.detail ? `<em>${esc(t.detail)}</em>` : ""}</span></li>`).join("")}</ol>` : ""}
-    ${last ? `<p class="dg-log">${esc(last)}</p>` : ""}`;
+    ${steps.length ? `<ol>${steps.map(t => `<li class="s-${t.status}"><span>${stepText(run, t)}</span></li>`).join("")}</ol>` : ""}
+    ${last ? `<p class="dg-log">${last.level === "error" ? reportText(run, last.text) : esc(last.text)}</p>` : ""}`;
 }
 
 // ---- 新手指引（用户 2026-12-10：各卡片的「详情」都删了，说明改成这份指引）：第一次打开自动出现，随时能跳过、回上一步，顶栏「?」再看 ----
@@ -3032,11 +3097,11 @@ const GUIDE = [
   { tab: "home", sel: "#today .week", title: "近 7 天记录",
     text: "上方是当天完成度，下面 7 格对应最近 7 天，每小格代表一次运行：绿＝成功，红＝失败，空＝未完成。点日期即可切换查看。" },
   { tab: "home", sel: "#today article.slot", when: hasLogins, title: "每次运行",
-    text: "列出每项的状态和失败原因；点「几/几 步」展开步骤，点「道具及代币变化」看资源变化。有没做完的点「补跑」，已做过的不会重跑。" },
+    text: "点「几/几 步」展开步骤，点红色失败原因可以报告日志。没做完的可以点「补跑」，补跑成功后仍能在卡片底部报告之前的故障。" },
   { tab: "home", sel: "#ends", when: () => !!lastState?.deadlines?.length, title: "活动倒计时",
     text: "运行经过活动页时自动读取的官方结束时间，本地实时倒计时；还没进过的活动暂不显示。" },
   { tab: "home", sel: () => lastState?.fault ? "#fault" : "#status", title: "报错",
-    text: () => `运行报错时，${lastState?.fault ? "这里" : "这里下方"}会出现红框，点「报告日志」，在弹出的分享面板里选微信或 QQ 发出去。` },
+    text: "在故障提示、概览的运行记录或「任务 → 日志」点「报告日志」。同一场次失败多次时可选择时间，打包后在分享面板里选微信或 QQ。" },
   { tab: "set", sel: "#probe-open", title: "连接诊断",
     text: () => `第一次使用建议先做一次：连接${esc(DEV)}、抓一帧游戏画面、识别一次文字，确认都正常再开始。全程只读，不会点击游戏。` },
   { tab: "set", sel: "#sg-pv", title: "实时画面",

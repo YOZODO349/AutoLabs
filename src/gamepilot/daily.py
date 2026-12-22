@@ -855,7 +855,7 @@ def build_day(runs: list[dict], schedule: list[dict], segments: list[dict], rese
         r, seg = same[0] if top == RANK["done"] else same[-1]   # done: the run that did it; else the latest try
         fails = sum(x["status"] == "failed" for _, x in hits)
         return {"id": sid, "name": names.get(sid, seg.get("name", sid)), "status": seg["status"],
-                "fixed": top == RANK["done"] and fails > 0, "fails": fails,
+                "fixed": top == RANK["done"] and fails > 0, "fails": fails, "run": r["dir"],
                 "detail": seg.get("detail", ""), "at": _bj_hm(r["started_at"]),
                 "via": _label_text(r, slots), "tries": len(hits),
                 "steps": [{k: t.get(k, "") for k in ("name", "status", "detail")} for t in seg.get("steps", [])]}
@@ -891,7 +891,7 @@ def build_day(runs: list[dict], schedule: list[dict], segments: list[dict], rese
             "id": s["id"], "time": s["time"], "name": s.get("name", ""), "state": state, "manual": bool(s.get("manual")),
             "done": done, "total": len(segs), "segments": segs, "fixed": sum(x["fixed"] for x in segs),
             "off": [names.get(x, x) for x in s.get("off", [])],
-            "runs": [{"at": _bj_hm(r["started_at"]), "label": _label_text(r, slots), "status": r.get("status"),
+            "runs": [{"dir": r["dir"], "at": _bj_hm(r["started_at"]), "label": _label_text(r, slots), "status": r.get("status"),
                       "message": r.get("message", "")} for r in runs_here],
         })
         done_all += done

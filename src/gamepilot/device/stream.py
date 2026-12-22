@@ -10,13 +10,14 @@ import socket
 import subprocess
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 import numpy as np
 
 import av
 
-from .adb import DIRECT, direct_cmd
+from .adb import DIRECT, DeviceError, direct_cmd
 
 SERVER_VERSION = "5.0.1"
 # 自己编的版本：虚拟屏加了 STEAL_TOP_FOCUS_DISABLED，点虚拟屏不再抢走手机/平板屏幕的焦点（不打断打字、语音输入）。
@@ -24,6 +25,15 @@ SERVER_VERSION = "5.0.1"
 SERVER_LOCAL = Path(__file__).resolve().parents[3] / "vendor" / f"scrcpy-server-{SERVER_VERSION}-gp"
 SERVER_REMOTE = "/data/local/tmp/scrcpy-server.jar"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+class StreamStartError(DeviceError):
+    """Keep the segment label short. Only the run log needs the service output."""
+
+    def __init__(self, stage: str, code: int | None, diagnostic: str):
+        reason = "超时" if code is None else f"失败（画面服务退出码 {code}）"
+        super().__init__(stage + reason)
+        self.diagnostic = diagnostic
 
 
 class ScreenStream:
@@ -49,13 +59,17 @@ class ScreenStream:
             return direct_cmd(args) or ["true"]
         return ["adb", "-s", self.serial, *args]
 
-    def _connect(self) -> socket.socket:
+    def _connect(self, timeout: float) -> socket.socket:
         if self.serial == DIRECT:
             sk = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            sk.settimeout(2)
-            sk.connect("\0scrcpy")         # the server's "localabstract:scrcpy" socket
+            sk.settimeout(timeout)
+            try:
+                sk.connect("\0scrcpy")     # the server's "localabstract:scrcpy" socket
+            except OSError:
+                sk.close()
+                raise
             return sk
-        return socket.create_connection(("127.0.0.1", self.port), timeout=2)
+        return socket.create_connection(("127.0.0.1", self.port), timeout=timeout)
 
     def start(self, timeout: float = 20) -> None:
         # a server left over from a crashed session would block the new one
@@ -73,41 +87,60 @@ class ScreenStream:
             f"max_fps={self.max_fps}"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             creationflags=NO_WINDOW)
         self._procs.append(server)
-        if self.new_display:
-            threading.Thread(target=self._read_server_log, args=(server,), daemon=True).start()
+        # One reader owns stdout (including stderr). Reading it again on exit lost
+        # scrcpy's actual error whenever the display-id reader got there first.
+        lines = deque(maxlen=10)
+        reader = threading.Thread(target=self._read_server_log, args=(server, lines), daemon=True)
+        reader.start()
         deadline = time.monotonic() + timeout
-        while True:  # the server needs a moment before it listens
+
+        def fail(stage):
+            code = server.poll()   # before stop() kills a timed-out service
+            self.stop()
+            reader.join(timeout=0.5)
+            details = " | ".join(lines.copy()) or "无服务输出"
+            profile = self.new_display or "主屏"
+            raise StreamStartError(stage, code, f"scrcpy {SERVER_VERSION}-gp {profile} {self.encoder or '默认编码器'} · {details}")
+
+        while server.poll() is None and time.monotonic() < deadline:
+            sock = None
             try:
-                self._sock = self._connect()
-                self._sock.settimeout(None)
-                if self._sock.recv(1, socket.MSG_PEEK):
+                sock = self._connect(min(2, max(0.001, deadline - time.monotonic())))
+                # A connected service can hang before sending even its codec id.
+                sock.settimeout(max(0.001, deadline - time.monotonic()))
+                if sock.recv(1, socket.MSG_PEEK):
+                    sock.settimeout(None)
+                    self._sock = sock
                     break
             except OSError:
                 pass
-            if time.monotonic() > deadline or server.poll() is not None:
-                out = server.stdout.read().decode(errors="replace")[:500] if server.poll() is not None else ""
-                self.stop()
-                raise RuntimeError(f"screen stream did not start. {out}")
-            time.sleep(0.3)
+            if sock is not None:
+                sock.close()
+            time.sleep(min(0.3, max(0, deadline - time.monotonic())))
+        else:
+            fail("启动后台画面流" if self.new_display else "启动画面流")
         threading.Thread(target=self._read, daemon=True).start()
         while self.new_display and self.display_id is None:
             if time.monotonic() > deadline or server.poll() is not None:
-                self.stop()
-                raise RuntimeError("the tablet did not create the virtual display")
+                fail("获取后台屏幕编号")
             time.sleep(0.05)
         # an empty virtual display draws nothing, so there is no picture until an app is started on it
         while not self.frames and not self.new_display:
-            if time.monotonic() > deadline:
-                self.stop()
-                raise RuntimeError("screen stream connected but sent no picture")
+            if time.monotonic() > deadline or server.poll() is not None:
+                fail("等待首帧画面")
             time.sleep(0.05)
 
-    def _read_server_log(self, server: subprocess.Popen) -> None:
+    def _read_server_log(self, server: subprocess.Popen, lines: deque) -> None:
         """The server prints "New display: 1280x800/200 (id=12)"; taps and app starts need that id."""
-        for line in server.stdout:
-            m = re.search(rb"New display.*id=(\d+)", line)
-            if m:
-                self.display_id = int(m.group(1))
+        with server.stdout as output:
+            for line in output:
+                m = re.search(rb"New display.*id=(\d+)", line)
+                if self.new_display and m:
+                    self.display_id = int(m.group(1))
+                text = line[:320].decode(errors="replace").strip()
+                # A long Java stack must not evict the exception or its cause.
+                if text and not text.startswith("at "):
+                    lines.append(text)
 
     def _recv(self, n: int) -> bytes:
         buf = bytearray()

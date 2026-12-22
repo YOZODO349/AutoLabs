@@ -343,13 +343,13 @@ def day_overview(day: str = "", game: str = ""):
     runs = run_store.runs(pack, target.game_name)
     snap = target.snapshot()
     if snap["status"] == "running" and snap["started_at"]:     # the run in progress has no result.json yet
-        runs.append({"dir": target.run_dir.name if target.run_dir else "", "label": snap["label"], "slot": snap["slot"], **{k: snap[k] for k in
+        runs.append({"dir": snap["run"], "label": snap["label"], "slot": snap["slot"], **{k: snap[k] for k in
                      ("status", "message", "started_at", "finished_at", "segments", "shots")}})
     args = (runs, planned(target), target.segments, target.day_reset_hour)
     log = daily.load_times_log(pack, ROOT)
     since = daily.first_seen(ROOT, runs, now)
     out = daily.build_day(*args, day or target._game_day(), now, log, since)
-    for r in out["runs"]:          # 出过故障的那几轮，「逐轮记录」里能一键导出故障包
+    for r in out["runs"]:
         r["fault"] = bool(r["dir"]) and next((ROOT / "runs" / r["dir"]).glob("fault_*.json"), None) is not None
     return {**out, "history": daily.build_history(*args, now, time_log=log, since=since), "game": target.game_title, "game_id": pack}
 
@@ -936,7 +936,22 @@ def fault_report(folder: Path) -> dict:
         except (OSError, ValueError):
             return {}
     res = load(folder / "result.json")
+    if not res and engine.run_dir == folder:
+        live = engine.snapshot()
+        if live["run"] == folder.name:
+            res = live
     faults = [load(f) for f in sorted(folder.glob("fault_*.json"))]
+    # Device errors may stop the run before it has a screenshot. Use this run's saved result.
+    if not faults:
+        errors = [entry.get("text") for entry in res.get("log") or [] if entry.get("level") == "error"]
+        for seg in res.get("segments") or []:
+            if seg.get("status") not in ("failed", "stopped"):
+                continue
+            step = next((s for s in seg.get("steps") or [] if s.get("status") == "failed"), {})
+            faults.append({"segment": seg.get("name", ""), "step": step.get("name", ""),
+                           "reason": step.get("detail") or seg.get("detail") or (errors[-1] if errors else res.get("message", ""))})
+        if not faults and errors:
+            faults.append({"reason": errors[-1]})
     pack = str(res.get("pack") or "")
     game = next((g["name"] for g in GAMES if g["id"] == pack), pack)
     cur = updater_mod.current_version(ROOT)
@@ -947,7 +962,8 @@ def fault_report(folder: Path) -> dict:
         "game": game, "pack": pack, "pack_hash": _pack_hash(pack) if pack else "",
         "device": model, "android": android, "label": res.get("label", ""), "status": res.get("status", ""),
         "faults": [{k: f.get(k, "") for k in ("segment", "step", "reason", "time")} for f in faults],
-        "recent_log": (faults[-1].get("recent_log") if faults else None) or [],
+        "recent_log": (faults[-1].get("recent_log") if faults else None) or [
+            line.get("text", "") for line in (res.get("log") or [])[-ISSUE_LOG_LINES:]],
     }
 
 

@@ -28,7 +28,7 @@ from . import power as power_mod
 from . import compat, vision
 from .recognition import Reader
 from .device.adb import Device, DeviceError, DeviceLocked
-from .device.stream import ScreenStream
+from .device.stream import ScreenStream, StreamStartError
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -401,6 +401,7 @@ class Engine:
             return {
                 "game": self.game_name, "pack": self.pack_dir.name, "label": self.run_label, "slot": self.run_slot, "status": self.status, "message": self.message,
                 "started_at": self.started_at, "finished_at": self.finished_at,
+                "run": self.run_dir.name if self.run_dir else "",
                 "segments": json.loads(json.dumps(self.segments)),
                 "log": list(self.log_lines), "fault": self.fault, "pending": self.pending(),
                 "handed_over": self.handed_over, "shots": json.loads(json.dumps(self.shots)),
@@ -1026,8 +1027,8 @@ class Engine:
         return bool(self._thread and self._thread.is_alive())
 
     def _run(self, segment_ids: list[str], managed_power: bool = False, label: str = "", slot: str = "") -> None:
-        self.run_dir = ROOT / "runs" / datetime.now().strftime("%Y%m%d_%H%M%S")
-        (self.run_dir / "frames").mkdir(parents=True)
+        run_dir = ROOT / "runs" / datetime.now().strftime("%Y%m%d_%H%M%S")
+        (run_dir / "frames").mkdir(parents=True)
         self._shot_no = 0
         # 面板「配置」栏没勾的（2026-12-04）：整段都没勾的不跑，段里没勾的那几步跳过（tasks.py 用 e.wants() 守着）
         dropped, skip = daily.switches(self.flow, daily.load_items_off(self.pack_dir.name, ROOT))
@@ -1035,7 +1036,8 @@ class Engine:
         left_out = [s for s in segment_ids if s in dropped and s != boot]
         segment_ids = [s for s in segment_ids if s not in left_out]
         with self.lock:
-            self.run_label, self.run_slot = label, slot
+            # Switch the report id with its log and step state, never one poll earlier.
+            self.run_dir, self.run_label, self.run_slot = run_dir, label, slot
             self.status, self.fault, self.message = "running", None, "准备中"
             self.maintenance = ""
             self.started_at, self.finished_at = time.time(), None
@@ -1163,7 +1165,8 @@ class Engine:
                 for seg in self.segments:
                     if seg["status"] in ("pending", "running"):
                         seg["status"], seg["detail"] = "failed", str(e)
-            self.log(f"设备出错：{e}", "error")
+            detail = f" · {e.diagnostic}" if isinstance(e, StreamStartError) else ""
+            self.log(f"设备出错：{e}{detail}", "error")
         except Exception as e:                       # 兜底：后台线程崩了也要把状态收回来，不能一直显示「运行中」
             final = "incomplete"
             self.log(f"程序出错：{type(e).__name__}: {e}", "error")
