@@ -1591,7 +1591,7 @@ async function exportReport(run) {
   const box = $("report-body"), dialog = $("report-dialog");
   box.innerHTML = `<div id="report-actions"><span class="out" id="report-out" role="status">正在打包…</span>
     <span class="copy" hidden><button type="button" class="small" command="--copy" commandfor="report-out">复制位置</button><span class="tip" role="status"></span></span>
-    <button type="button" class="small primary" data-share hidden>发到微信 / QQ</button>
+    <button type="button" class="small primary" data-share hidden>发送故障包</button>
     <button type="button" class="small" data-issue hidden>去 GitHub 反馈</button></div>`;
   const out = $("report-out"), share = box.querySelector("[data-share]"), issue = box.querySelector("[data-issue]");
   try {
@@ -3101,7 +3101,7 @@ const GUIDE = [
   { tab: "home", sel: "#ends", when: () => !!lastState?.deadlines?.length, title: "活动倒计时",
     text: "运行经过活动页时自动读取的官方结束时间，本地实时倒计时；还没进过的活动暂不显示。" },
   { tab: "home", sel: () => lastState?.fault ? "#fault" : "#status", title: "报错",
-    text: "在故障提示、概览的运行记录或「任务 → 日志」点「报告日志」。同一场次失败多次时可选择时间，打包后在分享面板里选微信或 QQ。" },
+    text: "在故障提示、概览的运行记录或「任务 → 日志」点「报告日志」。同一场次失败多次时，可以按时间选择记录。打包后，你可以在分享面板里选择发送方式。" },
   { tab: "set", sel: "#probe-open", title: "连接诊断",
     text: () => `第一次使用建议先做一次：连接${esc(DEV)}、抓一帧游戏画面、识别一次文字，确认都正常再开始。全程只读，不会点击游戏。` },
   { tab: "set", sel: "#sg-pv", title: "实时画面",

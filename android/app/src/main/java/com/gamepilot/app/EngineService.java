@@ -11,22 +11,26 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
 
-/**
- * 常驻服务：通知栏常驻一条「游戏日常助手」，持有唤醒锁让手机熄屏后 CPU 也不睡（不然到点定时跑不起来），
- * 每 30 秒看一眼引擎：Shizuku 在、引擎没在跑，就（必要时先安装再）启动它。
- * 另外每 10 分钟用系统闹钟叫醒一次自己，被系统杀掉也能回来。
- */
+/** 闹钟负责从休眠中唤醒。空闲探活只用 uptime，设备睡眠期间不会因轮询被唤醒。 */
 public class EngineService extends Service {
     static final String CHANNEL = "engine";
     static final int NOTE_ID = 1;
     static volatile String status = "启动中";
 
     private PowerManager.WakeLock wake;
-    private Thread loop;
+    private static final String STOP = "com.gamepilot.app.STOP_ENGINE";
+    private static final String NEXT = "next_alarm_ms";
+    private HandlerThread loop;
+    private Handler work;
+    private final Runnable tick = this::watch;
+    private String last = "";
+    private boolean checkedVersion;
     private volatile boolean quit;
 
     static SharedPreferences prefs(Context c) {
@@ -43,7 +47,11 @@ public class EngineService extends Service {
     }
 
     static void launch(Context c) {
-        c.startForegroundService(new Intent(c, EngineService.class));
+        launch(c, false);
+    }
+
+    static void launch(Context c, boolean alarm) {
+        if (wanted(c)) c.startForegroundService(new Intent(c, EngineService.class).putExtra("alarm", alarm));
     }
 
     @Override
@@ -59,38 +67,92 @@ public class EngineService extends Service {
         }
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gamepilot:engine");
         wake.setReferenceCounted(false);
-        wake.acquire();
-        loop = new Thread(this::watch, "engine-watch");
+        loop = new HandlerThread("engine-watch");
         loop.start();
+        work = new Handler(loop.getLooper());
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        scheduleAlarm(this);
+        if (!wanted(this)) {
+            scheduleAlarm(this, 0);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (intent != null && STOP.equals(intent.getAction())) {
+            work.post(this::stopIdle);
+            return START_NOT_STICKY;
+        }
+        // Bridge alarm delivery to the scheduler. Never hold an unbounded lock.
+        if (intent != null && intent.getBooleanExtra("alarm", false)) wake.acquire(90_000L);
+        work.removeCallbacks(tick);
+        work.post(tick);
         return START_STICKY;
     }
 
+    private void stopIdle() {
+        WakePlan plan = Engine.wakePlan();
+        if (plan == null || plan.active || plan.due || !Shell.ready()) {
+            watch();
+            return;
+        }
+        setWanted(this, false);
+        if (!Engine.stop().ok()) {
+            setWanted(this, true);
+            watch();
+            return;
+        }
+        quit = true;
+        status = "引擎已停止";
+        work.removeCallbacksAndMessages(null);
+        scheduleAlarm(this, 0);
+        release();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
+    private synchronized void release() {
+        if (wake != null && wake.isHeld()) wake.release();
+    }
+
     private void watch() {
-        String last = "";
-        while (!quit) {
-            String s = check();
-            status = s;
-            if (!s.equals(last)) {
-                getSystemService(NotificationManager.class).notify(NOTE_ID, note(s));
-                last = s;
+        if (quit || !wanted(this)) return;
+        WakePlan plan = checkedVersion ? Engine.wakePlan() : null;
+        String text = "引擎运行中";
+        if (plan == null) {
+            text = ensure(this);
+            plan = Engine.wakePlan();
+            checkedVersion = plan != null && Shell.ready() && Engine.installed(this);
+        }
+        if (quit || !wanted(this)) return;
+        boolean idle = plan != null && !plan.active && !plan.due;
+        if (plan != null) {
+            if (idle) release();
+            else synchronized (this) {
+                if (!quit) wake.acquire(120_000L);
             }
-            SystemClock.sleep(30_000);
+            scheduleAlarm(this, plan.next);
+            if (plan.active) text = "任务运行中";
+        } else {
+            // A failed health check is not a command to erase the last scheduled alarm.
+            recoverAlarm(this);
+        }
+        status = text;
+        String key = text + idle;
+        if (!quit && !key.equals(last)) {
+            getSystemService(NotificationManager.class).notify(NOTE_ID, note(text, idle));
+            last = key;
+        }
+        if (!quit && !work.hasCallbacks(tick)) {
+            work.postDelayed(tick, plan != null && checkedVersion ? plan.checkDelay() : 60_000L);
         }
     }
 
-    String check() {
-        return ensure(this);
-    }
-
     /** 一轮检查（必要时安装、启动引擎），返回给人看的状态。
-     *  synchronized：后台每 30 秒一轮和 App 里点「启动引擎」会同时进来，两边一起装引擎会互删临时目录，
+     *  synchronized：服务检查与手动启动可能同时进来，两边一起装引擎会互删临时目录，
      *  装出来缺 packs/、config/（2026-12-13 平板全新安装实测）。 */
     static synchronized String ensure(Context c) {
+        if (!wanted(c)) return "引擎已停止";
         if (Engine.alive()) {
             // App 更新过、手机上的引擎代码还是旧的：等引擎空闲（没在跑任务）时换上新代码再启动
             if (!Shell.ready()) return "引擎运行中";
@@ -125,34 +187,59 @@ public class EngineService extends Service {
     }
 
     private Notification note(String text) {
+        return note(text, false);
+    }
+
+    private Notification note(String text, boolean idle) {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL)
+        Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_note)
                 .setContentTitle("AutoLabs")
                 .setContentText(text)
                 .setContentIntent(open)
-                .setOngoing(true)
-                .build();
+                .setOngoing(true);
+        if (idle) {
+            PendingIntent stop = PendingIntent.getService(this, 2,
+                    new Intent(this, EngineService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+            b.addAction(new Notification.Action.Builder(null, "停止引擎", stop).build());
+        }
+        return b.build();
     }
 
-    static void scheduleAlarm(Context c) {
+    static void recoverAlarm(Context c) {
+        SharedPreferences p = prefs(c);
+        int tries = p.getInt("alarm_retries", 0) + 1;
+        long at = WakePlan.recovery(System.currentTimeMillis(), p.getLong(NEXT, 0), tries);
+        scheduleAlarm(c, at);
+        p.edit().putInt("alarm_retries", tries).apply();
+    }
+
+    static void scheduleAlarm(Context c, long at) {
         AlarmManager am = c.getSystemService(AlarmManager.class);
         PendingIntent pi = PendingIntent.getBroadcast(c, 1, new Intent(c, WakeReceiver.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        long at = System.currentTimeMillis() + 10 * 60_000L;
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-        } else {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        if (!wanted(c)) at = 0;
+        prefs(c).edit().putLong(NEXT, at).remove("alarm_retries").apply();
+        if (at <= 0) {
+            am.cancel(pi);
+            return;
         }
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+                return;
+            }
+        } catch (SecurityException revokedDuringCheck) { /* permission changed while scheduling */ }
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
     }
 
     @Override
     public void onDestroy() {
         quit = true;
-        if (loop != null) loop.interrupt();
-        if (wake != null && wake.isHeld()) wake.release();
+        if (work != null) work.removeCallbacksAndMessages(null);
+        if (loop != null) loop.quitSafely();
+        release();
         super.onDestroy();
     }
 

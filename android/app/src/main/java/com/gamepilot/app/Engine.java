@@ -5,6 +5,9 @@ import android.content.pm.PackageInfo;
 
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+import org.json.JSONObject;
 
 /**
  * 引擎（Python 程序）的安装、启动、探活。
@@ -22,6 +25,25 @@ final class Engine {
     static final String RUNTIME_VERSION = "py3.14.10-termux-20261202";
 
     private Engine() {}
+
+    /** No panel access or preview side effects while idle. A missing reply is not an empty schedule. */
+    static WakePlan wakePlan() {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(PANEL + "api/mobile/wake").openConnection();
+            c.setConnectTimeout(1500);
+            c.setReadTimeout(4000);
+            try (java.io.BufferedReader input = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                JSONObject json = new JSONObject(input.readLine());
+                return new WakePlan(json.getBoolean("active"), json.getBoolean("due"), json.getLong("next_ms"));
+            }
+        } catch (Exception unavailable) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
 
     static boolean alive() {
         try {

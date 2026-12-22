@@ -45,6 +45,20 @@ WATCH_PORT = 47821         # this PC's door to the tablet's own panel (adb forwa
 IDLE_RELEASE_S = 45        # nobody looking at the page: stop the video stream
 IDLE_EXIT_S = 600          # nobody looking for this long and nothing running: quit
 MOBILE = False             # True when started by gamepilot.mobile (the program runs on the tablet itself)
+timer_event = threading.Event()
+panel_seen = threading.Event()
+
+
+def refresh_timer():
+    """Notify the scheduler and Android immediately, even if the panel is about to close."""
+    if not MOBILE or not engine.dev.direct:
+        return
+    timer_event.set()
+    try:
+        engine.dev.shell("am broadcast --user current --async -n com.gamepilot.app/.WakeReceiver "
+                         "-a com.gamepilot.app.REFRESH_TIMER", timeout=4, check=False)
+    except Exception as exc:
+        engine.log(f"通知应用刷新定时失败：{exc}", "warn")
 
 
 def _games() -> list[dict]:
@@ -205,6 +219,10 @@ def keeper() -> None:
         if not engine.running() and idle > IDLE_RELEASE_S:
             engine.release_device()
             device.update(connected=False, error="页面未打开，已暂停连接")
+            if MOBILE:
+                panel_seen.wait(300)
+                panel_seen.clear()
+                continue
         else:
             try:
                 with engine.dev_lock:
@@ -304,6 +322,7 @@ def app_version() -> str:
 def state(game: str = ""):
     global last_seen
     last_seen = time.monotonic()
+    panel_seen.set()
     target = _for_game(game)
     pack = target.pack_dir.name
     background = None
@@ -521,7 +540,8 @@ def save_items(req: ItemsRequest, game: str = ""):
 
 def register_tasks(pack: str) -> tuple[bool, str]:
     """Re-register this game's Windows scheduled tasks with the current times (tools/install_schedule.ps1)."""
-    if os.name != "nt":        # 平板本机模式：定时由 mobile.py 每 20 秒读一次时间表，改了立刻生效
+    if os.name != "nt":
+        refresh_timer()
         return True, "平板本机定时，无需注册"
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
@@ -853,9 +873,15 @@ class PauseRequest(BaseModel):
 
 
 @app.post("/api/pause")
+@_serialized
 def pause_all(req: PauseRequest):
     """「暂停全部」：所有游戏到点都不自动跑（重启后照旧），再点一次恢复。正在跑的这一轮不受影响。"""
+    if MOBILE and not req.paused and daily.load_paused(ROOT):
+        # 熄屏休眠可能跨过定时点。先标记已错过的场次，恢复后才不会补跑暂停期间的任务。
+        from .mobile import skip_paused
+        skip_paused()
     p = daily.save_paused(ROOT, req.paused)
+    refresh_timer()
     engine.log("全部定时已暂停" if p else "全部定时已恢复")
     power_mod.manager._cached_tasks_at = 0.0
     return {"ok": True, "paused": p}
@@ -1063,6 +1089,7 @@ def packs_install(req: PackInstallRequest):
         daily.save_notes_seen(ROOT, [{"key": f"pack:{got['id']}", "log": [{"version": got["version"]}]}])
     elif got["id"] == game_id:
         _use_engine(made["e"])
+    refresh_timer()
     return {"ok": True, **got, **pack_mgr.listing(_app_code())}
 
 
@@ -1119,6 +1146,7 @@ def start(req: StartRequest, game: str = ""):
         return JSONResponse({"ok": False, "error": "没有选中任何段落"}, status_code=400)
     if not engine.start(ids, managed_power=req.managed_power, label=req.label or "手动", slot=req.slot):
         return JSONResponse({"ok": False, "error": "已经在运行中"}, status_code=409)
+    refresh_timer()
     return {"ok": True}
 
 
@@ -1134,6 +1162,7 @@ def resume(game: str = ""):
     times = sorted({m[0] for x in (engine.pending() or {}).get("labels", []) if (m := re.match(r"\d{1,2}:\d{2}", x))})
     if not engine.start(ids, label=" ".join(["续接", *times])):
         return JSONResponse({"ok": False, "error": "已经在运行中"}, status_code=409)
+    refresh_timer()
     return {"ok": True, "segments": ids}
 
 

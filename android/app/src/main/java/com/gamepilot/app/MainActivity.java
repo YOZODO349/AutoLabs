@@ -46,7 +46,10 @@ public class MainActivity extends Activity {
     private volatile boolean busy;
     private AppUpdater updater;
 
-    private final Shizuku.OnRequestPermissionResultListener onGrant = (code, result) -> refresh();
+    private final Shizuku.OnRequestPermissionResultListener onGrant = (code, result) -> {
+        if (result == PackageManager.PERMISSION_GRANTED) EngineService.launch(this);
+        refresh();
+    };
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -103,7 +106,10 @@ public class MainActivity extends Activity {
         reinstall = button("重新安装引擎", v -> background(() -> {
             setState("正在安装引擎（约 1 分钟）…");
             Shell.Result r = Engine.install(this);
-            if (r.ok()) Engine.start();
+            if (r.ok()) {
+                EngineService.setWanted(this, true);
+                EngineService.launch(this);
+            }
             setState(r.ok() ? "安装好了，正在启动…" : "安装失败：" + EngineService.tail(r.out));
         }));
         battery = button("电池设置（选「无限制」）", v -> openBatterySettings());
@@ -139,8 +145,6 @@ public class MainActivity extends Activity {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
-        EngineService.launch(this);
-        EngineService.scheduleAlarm(this);
     }
 
     private Button button(String text, View.OnClickListener l) {
@@ -171,15 +175,11 @@ public class MainActivity extends Activity {
     }
 
     private void toggleEngine() {
-        boolean on = !Engine.alive();
-        EngineService.setWanted(this, on);
+        if (busy) return;
         background(() -> {
-            if (on) {
-                setState("正在启动引擎…");
-                setState(EngineService.status = EngineService.ensure(this));
-            } else {
-                Engine.stop();
-            }
+            EngineService.setWanted(this, true);
+            EngineService.launch(this);
+            setState("正在启动引擎…");
         });
     }
 
@@ -282,6 +282,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        EngineService.launch(this);
         if (updater != null) updater.refreshCanInstall();
         ui.post(poll);
     }

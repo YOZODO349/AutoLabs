@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 from collections import deque
+from itertools import count
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +26,8 @@ SERVER_VERSION = "5.0.1"
 SERVER_LOCAL = Path(__file__).resolve().parents[3] / "vendor" / f"scrcpy-server-{SERVER_VERSION}-gp"
 SERVER_REMOTE = "/data/local/tmp/scrcpy-server.jar"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# Two reconnects can share the same clock tick. Give each stream a distinct preview tag.
+_GENERATIONS = count(time.monotonic_ns())
 
 
 class StreamStartError(DeviceError):
@@ -49,7 +52,7 @@ class ScreenStream:
         self._pending: av.VideoFrame | None = None
         self._frame_time = 0.0
         self.frames = 0
-        self._generation = time.monotonic_ns()
+        self._generation = next(_GENERATIONS)
         self.disconnected = False
         self._lock = threading.Lock()
         self._procs: list[subprocess.Popen] = []

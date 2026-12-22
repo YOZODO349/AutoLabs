@@ -12,8 +12,8 @@ android {
         applicationId = "com.gamepilot.app"
         minSdk = 30            // 无线调试（Shizuku 不用电脑启动）要 Android 11
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.1.12"
+        versionCode = 15
+        versionName = "0.1.13"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { buildConfig = true }

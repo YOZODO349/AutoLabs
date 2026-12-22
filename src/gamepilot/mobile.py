@@ -5,7 +5,7 @@ Run with:  python -m gamepilot.mobile
 One long-lived process that does what the PC does with three parts:
   - the panel (same page, open http://127.0.0.1:47820 in the tablet's browser),
   - the daily logins: instead of Windows Task Scheduler, a loop here looks at the clock
-    every 20 seconds and starts each game's login when its Beijing time comes,
+    and starts each game's login when its Beijing time comes,
   - the run itself: same engine and game packs; adb talks to the tablet's own adb service
     (config/device.yaml has `local: true`).
 Everything it does goes to runs/schedule.log, same as tools/run_slot.py on the PC.
@@ -124,9 +124,13 @@ def run_slot(slot: dict) -> None:
         return
     # The panel can change games as the previous run finishes. Keep selection and start together.
     with panel._game_lock:
+        if daily.load_paused(ROOT):
+            log(f"[{tag}] 等待期间定时已暂停，这次不跑")
+            return
         engine = _start_slot(slot, tag)
     if engine is None:
         return
+    panel.refresh_timer()
     time.sleep(5)
     wait_idle(3 * 60 * 60)
     st = engine.snapshot()
@@ -140,27 +144,67 @@ def run_slot(slot: dict) -> None:
         log(f"[{tag}] 故障包在 {st['fault'].get('folder', '')}")
 
 
-def scheduler() -> None:
+def _remember(fired, slot, stamp):
+    fired[f"{slot['pack']}/{slot['id']}"] = stamp
+    tmp = FIRED.with_suffix(".tmp")
+    tmp.write_text(json.dumps(fired, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(FIRED)
+
+
+def skip_paused():
+    """Called under the panel lock before resuming, including after a long sleep."""
     fired = load_fired()
+    for slot, stamp in due(datetime.now(daily.BJ), fired):
+        _remember(fired, slot, stamp)
+
+
+def wake_plan(now=None):
+    """No preview or last_seen changes. One wall-clock alarm for all scheduled games."""
+    now = now or datetime.now(daily.BJ)
+    active = panel.engine.running() or panel.engine.probing
+    if daily.load_paused(ROOT):
+        return {"active": active, "next_ms": 0, "due": False}
+    targets = []
+    for slot in all_slots():
+        h, m = map(int, slot["time"].split(":"))
+        at = now.replace(hour=h, minute=m, second=0, microsecond=0)
+        targets.append(at if at > now else at + timedelta(days=1))
+    ready = bool(targets and due(now, load_fired()))
+    if ready:
+        panel.timer_event.set()
+    return {"active": active, "next_ms": int(min(targets).timestamp() * 1000) if targets else 0,
+            "due": ready}
+
+
+def scheduler() -> None:
     if not FIRED.exists():
         # 第一次启动：已经过了点的不补（多半电脑刚跑过），只管从现在起的
-        now = datetime.now(daily.BJ)
-        for slot, stamp in due(now, {}):
-            fired[f"{slot['pack']}/{slot['id']}"] = stamp
-        FIRED.write_text(json.dumps(fired, ensure_ascii=False, indent=1), encoding="utf-8")
+        FIRED.write_text("{}", encoding="utf-8")
+        skip_paused()
     while True:
+        panel.timer_event.clear()
+        delay = TICK_S
         try:
-            for slot, stamp in due(datetime.now(daily.BJ), fired):
-                fired[f"{slot['pack']}/{slot['id']}"] = stamp
-                FIRED.write_text(json.dumps(fired, ensure_ascii=False, indent=1), encoding="utf-8")
-                if daily.load_paused(ROOT):       # 「暂停全部」：到点也不跑，记成已过，恢复后不会补跑暂停期间的
-                    log(f"[{slot['pack']}/{slot['id']}] {slot['time']} 到点，全部定时已暂停，这次不跑")
-                    continue
+            while True:
+                with panel._game_lock:
+                    fired = load_fired()
+                    hits = due(datetime.now(daily.BJ), fired)
+                    if not hits:
+                        break
+                    slot, stamp = hits[0]
+                    _remember(fired, slot, stamp)
+                    if daily.load_paused(ROOT):
+                        log(f"[{slot['pack']}/{slot['id']}] {slot['time']} 到点，全部定时已暂停，这次不跑")
+                        continue
                 run_slot(slot)
+                panel.refresh_timer()
             panel.prune_history()       # 超过设置天数的旧记录（一小时最多查一次）
+            if panel.engine.dev.direct:
+                at = wake_plan()["next_ms"]
+                delay = max(.25, min(300, at / 1000 - time.time())) if at else 900
         except Exception as e:      # the clock loop must survive anything a single login throws
             log(f"[定时] 出错：{type(e).__name__}: {e}")
-        time.sleep(TICK_S)
+        panel.timer_event.wait(delay)
 
 
 def keep_alive() -> None:
@@ -194,6 +238,7 @@ def main() -> None:
         print("已经在运行（面板 http://127.0.0.1:47820）")
         return
     panel.MOBILE = True
+    panel.app.get("/api/mobile/wake")(lambda: wake_plan())
     (ROOT / "runs").mkdir(exist_ok=True)
     log("[手机] 启动" if panel.engine.dev.direct else "[平板本机] 启动")
     keep_alive()
