@@ -39,12 +39,24 @@ def build_manifest(apk: Path, code: int, version: str, url: str, page: str = "",
     }
 
 
+def add_x86_64(data: dict, apk: Path, url: str) -> None:
+    """Preserve top-level ARM fields for older clients."""
+    if not url.startswith("https://") or not apk.is_file():
+        raise ValueError("x86_64 requires an APK and an HTTPS URL")
+    data["apks"] = {
+        "arm64-v8a": {k: data[k] for k in ("download_url", "sha256", "size")},
+        "x86_64": {"download_url": url, "sha256": sha256_file(apk), "size": apk.stat().st_size},
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Generate static version.json for AutoLabs APK updates.")
     ap.add_argument("apk", type=Path, help="Path to the signed release APK")
     ap.add_argument("--code", type=int, required=True, help="Android versionCode (strictly increasing integer)")
     ap.add_argument("--version", required=True, help="Display versionName (e.g. 0.1.1)")
     ap.add_argument("--url", required=True, help="HTTPS direct download URL for the APK")
+    ap.add_argument("--x86-apk", type=Path)
+    ap.add_argument("--x86-url")
     ap.add_argument("--page", default="", help="Optional HTTPS release page URL")
     ap.add_argument("--notes", default="", help="Release notes text")
     ap.add_argument("--notes-file", type=Path, help="Read release notes from a UTF-8 text file")
@@ -56,6 +68,10 @@ def main() -> int:
     if args.notes_file:
         notes = args.notes_file.read_text(encoding="utf-8")
     data = build_manifest(args.apk, args.code, args.version, args.url, args.page, notes, args.date)
+    if bool(args.x86_apk) != bool(args.x86_url):
+        ap.error("--x86-apk and --x86-url must be supplied together")
+    if args.x86_apk:
+        add_x86_64(data, args.x86_apk, args.x86_url)
     args.out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {args.out} (v{data['version_name']} code={data['version_code']} size={data['size']} sha256={data['sha256'][:12]}...)")
     return 0

@@ -10,6 +10,61 @@ import pytest
 from gamepilot import updater
 
 
+def test_x86_android_asset_selection(tmp_path):
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import make_version_json as mvj
+    arm, x86 = (tmp_path / f"AutoLabs-{a}.apk" for a in ("arm64-v8a", "x86_64"))
+    arm.write_bytes(b"phone")
+    x86.write_bytes(b"emulator")
+    data = mvj.build_manifest(arm, 16, "0.1.14", "https://cdn.example.com/" + arm.name)
+    with pytest.raises(ValueError, match="x86_64"):
+        updater.parse_manifest(data, "x86_64")
+    mvj.add_x86_64(data, x86, "https://cdn.example.com/" + x86.name)
+    for arch, target in (("arm64-v8a", arm), ("x86_64", x86)):
+        result = updater.parse_manifest(data, arch)
+        assert result["download_url"].endswith(target.name)
+        assert result["size"] == target.stat().st_size
+        assert result["sha256"] == hashlib.sha256(target.read_bytes()).hexdigest()
+    assert data["download_url"].endswith(arm.name)
+    del data["apks"]["x86_64"]
+    with pytest.raises(ValueError, match="x86_64"):
+        updater.parse_manifest(data, "x86_64")
+    data["apks"]["x86_64"] = {"url": "https://cdn.example.com/x86-64.apk"}
+    assert updater.parse_manifest(data, "x86_64")["sha256"] == ""
+    assert updater.parse_manifest(data, "x86_64")["size"] == 0
+
+
+def test_x86_github_selection_avoids_arm_fallback():
+    assets = [{"name": f"AutoLabs-release-{abi}.apk", "browser_download_url": f"https://example.com/{abi}.apk"}
+              for abi in ("arm64-v8a", "x86_64")]
+    data = {"tag_name": "v0.1.14", "assets": assets, "body": assets[0]["name"] + " sha256: " + "b"*64}
+    res = updater.parse_github_release(data, "x86_64")
+    assert res["download_url"].endswith("x86_64.apk") and not res["sha256"]
+    assert updater.parse_github_release(data)["sha256"] == "b"*64
+    assets.pop()
+    with pytest.raises(ValueError, match="x86_64"):
+        updater.parse_github_release(data, "x86_64")
+
+
+def test_x86_does_not_offer_an_arm_only_release_or_reuse_arm_cache(tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/update.yaml").write_text("github_repo: demo/app\n")
+    def fetch(url, *_):
+        if url.endswith(".json"):
+            return {"version_code": 77, "download_url": "https://example.com/app-arm64-v8a.apk", "sha256": "a"*64}
+        return {"tag_name": "v1.0.0", "assets": [{"name": "app-arm64-v8a.apk"}]}
+    mgr = updater.UpdateManager(tmp_path, fetcher=fetch)
+    assert mgr.check(force=True)["has_update"]
+    cur = {"version_code": 15, "version_name": "0.1.13", "abi": "x86_64"}
+    assert not mgr.snapshot(cur)["has_update"]
+    st = mgr.check(force=True, cur_override=cur)
+    assert st["status"] == "no_compatible_apk" and not st["error"] and not st["latest"]
+    assert not mgr.is_stale(cur)
+    assert mgr.is_stale()
+    assert mgr.check()["has_update"]
+
+
 def test_semver_and_version_code_comparison():
     assert updater.is_newer(1, "0.1.0", 2, "0.1.0")
     assert not updater.is_newer(2, "0.1.0", 2, "0.2.0")          # versionCode 相等不算新版
@@ -166,3 +221,36 @@ def test_panel_has_update_controls_and_api_routes():
     for el in ('id="upd-open"', 'id="upd-bar"', 'id="upd-dialog"', 'id="upd-inapp"', 'id="upd-browser"', 'id="upd-ignore"'):
         assert el in html
     assert "AutoLabAndroid" in html
+
+
+def test_mixed_release_never_borrows_other_named_digest():
+    data = {"tag_name": "v1.0.1", "assets": [
+        {"name": "app-x86_64.apk", "browser_download_url": "https://example.com/app-x86_64.apk"}
+    ], "body": "app-arm64-v8a.apk SHA-256: " + "a" * 64}
+    assert not updater.parse_github_release(data, "x86_64")["sha256"]
+
+
+def test_concurrent_update_check_returns_without_waiting(tmp_path):
+    import threading
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/update.yaml").write_text("github_repo: demo/app\n")
+    started, finish = threading.Event(), threading.Event()
+
+    def fetch(*_):
+        started.set()
+        assert finish.wait(5)
+        return {"version_code": 17, "download_url": "https://example.com/a.apk", "sha256": "c" * 64}
+
+    mgr = updater.UpdateManager(tmp_path, fetcher=fetch)
+    mgr._state.update(status="error", error="old timeout")
+    mgr.check_async_if_stale()
+    assert started.wait(3)
+    result = []
+    try:
+        worker = threading.Thread(target=lambda: result.append(mgr.check(force=True)), daemon=True)
+        worker.start()
+        worker.join(timeout=2)
+        assert result and result[0]["checking"]
+        assert result[0]["status"] == "checking" and result[0]["error"] == ""
+    finally:
+        finish.set()

@@ -26,10 +26,18 @@ case "${1:-status}" in
       sleep 5
     done ;;
   stop)
-    touch $G/stop
+    touch $G/stop || exit 1
     pkill -f "gp.sh loop" >/dev/null 2>&1
-    pkill -f "gamepilot.mobile" && echo "stopped" || echo "not running"
-    pkill -f com.genymobile.scrcpy.Server >/dev/null 2>&1 ;;
+    pkill -f "gamepilot[.]mobile" >/dev/null 2>&1
+    # 空闲时没有画面服务，pkill 的返回值不能代表引擎是否停止。
+    pkill -f com.genymobile.scrcpy.Server >/dev/null 2>&1 || true
+    tries=0
+    while running || pgrep -f "gp[.]sh loop" >/dev/null; do
+      [ "$tries" -lt 40 ] || exit 1
+      tries=$((tries + 1))
+      sleep 0.1
+    done
+    echo stopped ;;
   status)
     if running; then echo "running"; else echo "stopped"; fi ;;
 esac

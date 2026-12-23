@@ -74,7 +74,7 @@ public class EngineService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (!wanted(this)) {
+        if (!wanted(this) || Engine.abiError() != null) {
             scheduleAlarm(this, 0);
             stopSelf();
             return START_NOT_STICKY;
@@ -153,6 +153,8 @@ public class EngineService extends Service {
      *  装出来缺 packs/、config/（2026-12-13 平板全新安装实测）。 */
     static synchronized String ensure(Context c) {
         if (!wanted(c)) return "引擎已停止";
+        String error = Engine.abiError();
+        if (error != null) return error;
         if (Engine.alive()) {
             // App 更新过、手机上的引擎代码还是旧的：等引擎空闲（没在跑任务）时换上新代码再启动
             if (!Shell.ready()) return "引擎运行中";
@@ -168,8 +170,6 @@ public class EngineService extends Service {
         if (!Shell.running()) return "等待 Shizuku 启动";
         if (!Shell.ready()) return "Shizuku 还没授权给本 App（打开 App 点授权）";
         if (!wanted(c)) return "引擎已停止（在 App 里点「启动引擎」）";
-        String abi = android.os.Build.SUPPORTED_ABIS.length > 0 ? android.os.Build.SUPPORTED_ABIS[0] : "";
-        if (!"arm64-v8a".equals(abi)) return "这台设备不受支持：AutoLabs 的引擎只能在 64 位 ARM 手机上运行（这台是 " + abi + "，常见于电脑上的安卓模拟器）";
         if (!Engine.installed(c)) {
             status = "正在安装引擎（约 1 分钟）";
             Shell.Result r = Engine.install(c);

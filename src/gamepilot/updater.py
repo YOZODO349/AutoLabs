@@ -14,6 +14,7 @@ import ssl
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -72,6 +73,8 @@ def current_version(root: Path, override: dict | None = None) -> dict:
     if meta.is_file():
         try:
             d = json.loads(meta.read_text(encoding="utf-8"))
+            if not isinstance(d, dict):
+                d = {}
             code = int(d.get("version_code") or 0)
             name = str(d.get("version_name") or "").strip()
             abi = str(d.get("abi") or abi).strip() or abi
@@ -127,6 +130,19 @@ def load_config(root: Path) -> dict:
     return cfg
 
 
+class MissingAbi(ValueError):
+    """A valid release exists, but does not ship an engine for this device."""
+
+
+def _apk_abi(name: str) -> str:
+    name = urllib.parse.unquote(name).lower().split("?", 1)[0].rsplit("/", 1)[-1]
+    for token, abi in ((r"x86[_-]64", "x86_64"), (r"arm64(?:-v8a)?|aarch64", "arm64-v8a"),
+                       (r"x86|armeabi|armv7", "unsupported"), ("universal", "universal")):
+        if re.search(rf"(?<![a-z0-9])(?:{token})(?![a-z0-9])", name):
+            return abi
+    return ""
+
+
 def parse_manifest(data: dict, abi: str = "arm64-v8a") -> dict:
     if not isinstance(data, dict):
         raise ValueError("版本清单格式不对")
@@ -139,12 +155,19 @@ def parse_manifest(data: dict, abi: str = "arm64-v8a") -> dict:
     sha = _clean_sha256(str(data.get("sha256") or ""))
     size = int(data.get("size") or 0)
     apks = data.get("apks")
-    if isinstance(apks, dict):
-        pick = apks.get(abi) or apks.get("universal") or next(iter(apks.values()), None)
-        if isinstance(pick, dict):
-            dl_url = str(pick.get("download_url") or pick.get("url") or dl_url).strip()
-            sha = _clean_sha256(str(pick.get("sha256") or sha))
-            size = int(pick.get("size") or size or 0)
+    if isinstance(apks, dict) and apks:
+        pick = apks.get(abi) or apks.get("universal")
+        if not isinstance(pick, dict):
+            raise MissingAbi(f"该版本暂未提供 {abi} 安装包")
+        dl_url = str(pick.get("download_url") or pick.get("url") or "").strip()
+        sha = _clean_sha256(str(pick.get("sha256") or ""))
+        size = int(pick.get("size") or 0)
+        if not allowed_url(dl_url):
+            raise ValueError(f"{abi} 安装包缺少有效地址")
+    elif abi != "arm64-v8a" and _apk_abi(dl_url) not in (abi, "universal"):
+        raise MissingAbi(f"该版本暂未提供 {abi} 安装包")
+    if _apk_abi(dl_url) not in ("", abi, "universal"):
+        raise ValueError(f"安装包与 {abi} 不匹配")
 
     page_url = str(data.get("page_url") or data.get("pageUrl") or "").strip()
     if dl_url and not allowed_url(dl_url):
@@ -170,11 +193,13 @@ def _pick_github_apk(assets: list, abi: str) -> dict | None:
     apks = [a for a in assets if isinstance(a, dict) and str(a.get("name") or "").lower().endswith(".apk")]
     if not apks:
         return None
-    for key in (abi.lower(), "universal", "release"):
+    for key in (abi.lower(), "universal", ""):
+        if not key and abi != "arm64-v8a":
+            continue  # Only legacy ARM builds shipped without an ABI label.
         for a in apks:
-            if key and key in str(a.get("name") or "").lower():
+            if _apk_abi(str(a["name"])) == key:
                 return a
-    return apks[0]
+    raise MissingAbi(f"该版本暂未提供 {abi} 安装包")
 
 
 def _sha_from_body(body: str, asset_name: str) -> str:
@@ -205,7 +230,14 @@ def parse_github_release(data: dict, abi: str = "arm64-v8a") -> dict:
     size = int(asset.get("size") or 0) if asset else 0
     sha = _clean_sha256(str(asset.get("digest") or "")) if asset else ""
     if not sha and asset:
-        sha = _sha_from_body(body, str(asset.get("name") or ""))
+        asset_name = str(asset.get("name") or "")
+        multiple = sum(isinstance(a, dict) and str(a.get("name", "")).lower().endswith(".apk")
+                       for a in data.get("assets") or []) > 1
+        # An unlabelled checksum in older release notes refers to the original ARM build.
+        legacy = abi == "arm64-v8a" and not any(".apk" in s.lower() and SHA256_RE.search(s)
+                                               for s in body.splitlines())
+        lines = body if (not multiple and ".apk" not in body.lower()) or legacy else "\n".join(s for s in body.splitlines() if asset_name in s)
+        sha = _sha_from_body(lines, asset_name)
     page_url = str(data.get("html_url") or "").strip()
     if dl_url and not allowed_url(dl_url):
         dl_url = ""
@@ -264,7 +296,7 @@ class UpdateManager:
     def __init__(self, root: Path, fetcher: Callable[[str, float, dict[str, str] | None], dict] = fetch_json):
         self.root = root
         self.fetcher = fetcher
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # check() can return snapshot() while another check is running
         self._checking = False
         self._state = self._load_state()
 
@@ -273,7 +305,8 @@ class UpdateManager:
         return self.root / "config" / "update_state.json"
 
     def _load_state(self) -> dict:
-        base = {"status": "idle", "error": "", "source": "", "latest": None, "checked_at": 0.0, "ignored_version": ""}
+        base = {"status": "idle", "error": "", "source": "", "latest": None, "checked_at": 0.0,
+                "ignored_version": "", "checked_abi": "arm64-v8a"}
         if self._state_file.is_file():
             try:
                 d = json.loads(self._state_file.read_text(encoding="utf-8"))
@@ -303,6 +336,8 @@ class UpdateManager:
             st = dict(self._state)
             checking = self._checking
         latest = st.get("latest") if st["status"] == "ok" and isinstance(st.get("latest"), dict) else None
+        if checking or (latest and latest.get("abi", "arm64-v8a") != cur["abi"]):
+            latest = None
         repo = cfg["github_repo"]
         has_update = bool(latest) and is_newer(
             cur["version_code"], cur["version_name"],
@@ -312,12 +347,16 @@ class UpdateManager:
         latest_key = str(latest.get("version_name") or latest.get("version_code") or "") if latest else ""
         ignored = bool(has_update and ign_ver and ign_ver == latest_key)
         status = st["status"] if configured else "unconfigured"
+        if configured and cur["abi"] != st["checked_abi"]:
+            status = "idle"
+        if checking and configured:
+            status = "checking"
         return {
             "configured": configured,
             "release_page": f"https://github.com/{repo}/releases/latest" if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) else "",
             "checking": checking,
             "status": status,
-            "error": st["error"] if configured else "",
+            "error": st["error"] if status == "error" else "",
             "source": st["source"] if configured else "",
             "current": cur,
             "latest": latest if configured else None,
@@ -327,19 +366,22 @@ class UpdateManager:
             "checked_at": st["checked_at"] if configured else 0.0,
         }
 
-    def is_stale(self) -> bool:
+    def is_stale(self, cur_override: dict | None = None) -> bool:
         cfg = load_config(self.root)
         if not self._configured(cfg):
             return False
         with self._lock:
             checked_at = float(self._state.get("checked_at") or 0.0)
             status = self._state.get("status")
-        if status != "ok" or not checked_at:
+            checked_abi = self._state["checked_abi"]
+        if checked_abi != current_version(self.root, cur_override)["abi"]:
+            return True
+        if status not in ("ok", "no_compatible_apk") or not checked_at:
             return (time.time() - checked_at) >= 300        # retry errors after 5 min, not every poll
         return (time.time() - checked_at) >= cfg["check_interval_hours"] * 3600
 
     def check_async_if_stale(self, cur_override: dict | None = None) -> None:
-        if not self.is_stale():
+        if not self.is_stale(cur_override):
             return
         with self._lock:
             if self._checking:
@@ -351,7 +393,7 @@ class UpdateManager:
         cfg = load_config(self.root)
         if not self._configured(cfg):
             return self.snapshot(cur_override)
-        if not force and not self.is_stale():
+        if not force and not self.is_stale(cur_override):
             return self.snapshot(cur_override)
         with self._lock:
             if self._checking:
@@ -365,6 +407,7 @@ class UpdateManager:
         cur = current_version(self.root, cur_override)
         abi = cur["abi"]
         errors: list[str] = []
+        missing_abi = False
         found: dict | None = None
         source = ""
 
@@ -381,6 +424,8 @@ class UpdateManager:
                         found = None
                         raise ValueError("发布清单缺少下载地址或校验值")
                     source = "manifest"
+                except MissingAbi:
+                    missing_abi = True
                 except Exception as e:
                     errors.append(f"清单源：{self._short_err(e)}")
 
@@ -392,6 +437,8 @@ class UpdateManager:
                         raw = self.fetcher(url, cfg["timeout_s"], {"Accept": "application/vnd.github+json"})
                         found = parse_github_release(raw, abi)
                         source = "github"
+                    except MissingAbi:
+                        missing_abi = True
                     except Exception as e:
                         errors.append(f"GitHub：{self._short_err(e)}")
                 else:
@@ -399,8 +446,12 @@ class UpdateManager:
 
             with self._lock:
                 self._state["checked_at"] = time.time()
+                self._state["checked_abi"] = abi
                 if found is not None:
+                    found["abi"] = abi
                     self._state.update(status="ok", error="", source=source, latest=found)
+                elif missing_abi:
+                    self._state.update(status="no_compatible_apk", error="", source="", latest=None)
                 else:
                     self._state.update(status="error", error="；".join(errors) or "无法连接更新源")
                 self._save_state()

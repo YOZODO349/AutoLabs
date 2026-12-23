@@ -1,0 +1,621 @@
+{
+  "base_sha256": "f273935ddc3c6ea8d099a9942be60f1b60fa37bad1443e593b084de44621c2d4",
+  "files": [
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/a/abseil-cpp/abseil-cpp_20260817.0_x86_64.deb",
+      "sha256": "cdd59794ae695e8dbade2d718bf781bc95b1ef01ee159e7617e90d9bca1b2da5"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/b/brotli/brotli_1.2.1_x86_64.deb",
+      "sha256": "de652571f92e74c7f0cfe71e16cfc6ead340b184dda024614e6cab3048234142"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/c/ca-certificates/ca-certificates_1:2026.12.03_all.deb",
+      "sha256": "88f0589eed0543064cf74b3c327e5dfe17a83dd00081e285c778872fddce7540"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/d/dbus/dbus_1.16.6_x86_64.deb",
+      "sha256": "724d61bd11af50d7090de72ed2b3e6657578aeeb8da871bea045270150c6fc14"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/d/desktop-file-utils/desktop-file-utils_0.29_x86_64.deb",
+      "sha256": "709f05a926da3cbbd73c8cae3d877e97de61aa01d080b8b22fb1450e006943e8"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/d/double-conversion/double-conversion_3.4.0_x86_64.deb",
+      "sha256": "eee5dbc4beef92420f72e2bf621d198d8f8e0f57853f3452285ad0a98f6512f6"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/ffmpeg/ffmpeg_9.1-6_x86_64.deb",
+      "sha256": "e12383e871ab5b50182edb0a25b749a31aaee28320883bd9e2ff3839b54af663"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fftw/fftw_3.3.11_x86_64.deb",
+      "sha256": "1caa8697eacaf3369f911fc29e228ca2419311917762e923795d0ae9e5b8b3f8"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/file/file_5.48-3_x86_64.deb",
+      "sha256": "22a2897de7d015127e9a21c1558d3102b2bdcbeb865fa0e9679e264605bb8510"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fontconfig/fontconfig_2.18.4_x86_64.deb",
+      "sha256": "b7d52ca8755564afa70b1fe21824f3816341d3723879694b6aa03754b81874fb"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/freetype/freetype_2.15.0_x86_64.deb",
+      "sha256": "c82adef4b84b9ef502c64c23857e3d2cac611c7bfa6943f7d4c9d0fcfec733e3"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fribidi/fribidi_1.0.18_x86_64.deb",
+      "sha256": "97ff239b52e7f348bc4597ed3987ee5a3e8b057234ab034c51da0ad147a54370"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/g/game-music-emu/game-music-emu_0.6.6_x86_64.deb",
+      "sha256": "8ca45d3073d637343819fc157507501dd1c54f365d55d514edd72a17a6540cf6"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/g/gdbm/gdbm_1.26-1_x86_64.deb",
+      "sha256": "af6c89b403d42a98898c665fc2c48da59a7d20e6e26f651a654790661844001f"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/g/giflib/giflib_6.1.3_x86_64.deb",
+      "sha256": "1237fd128bf1f5a20a6cc1d86df5363d29315188db1a846fa33e015210705594"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/g/glib/glib_2.90.3_x86_64.deb",
+      "sha256": "836d4e49a4bfad78bae5eb2f802304e2dae7c9a0b5f9dc454cf3b5ad401138a8"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/g/glslang/glslang_16.7.0_x86_64.deb",
+      "sha256": "cf80e3a15c078b20026bf711630e12d8d8bcd5189bb38f09f14cbfb0c6913244"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/h/harfbuzz/harfbuzz_15.2.0_x86_64.deb",
+      "sha256": "d1f9a38d885b80f6253d0cb65e314769682f0efcc41385d8360e34927d61f2c9"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/h/highway/highway_1.4.0-1_x86_64.deb",
+      "sha256": "00c3ed53c3d9697e4ec3bca3758fa2ea39b38ee753cf284e08cc839d51fd04e9"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/k/krb5/krb5_1.22.5_x86_64.deb",
+      "sha256": "891804bd24ed0d73e4705f2bd027e954257effb96528c1cd0b3cc0a21cc82835"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-execinfo/libandroid-execinfo_0.1-3_x86_64.deb",
+      "sha256": "348582b47b4b6dec8c13147437d8bd93d029239bc95f30635074cad08efb6220"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_x86_64.deb",
+      "sha256": "33b5d2ce934e89d50363e7ea267cea697da937d14de9fcea78cc7271956ef86e"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-posix-semaphore/libandroid-posix-semaphore_0.1-4_x86_64.deb",
+      "sha256": "4bde3f8bc00fa59761544593f0606a05e4b449801f1c79038c42ce66988d0eb0"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_x86_64.deb",
+      "sha256": "ffa9e4c87467b158b148d0ff92dda796aa038276c2075af3269cdcdb06f25797"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-support/libandroid-support_29-1_x86_64.deb",
+      "sha256": "665900760c05959ec076082a0941f05bd452f301e5a70bdfa7383fd3404d44d5"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libaom/libaom_3.15.3_x86_64.deb",
+      "sha256": "157b5b66e7bed4dd93bc9ba389dfb2bbe6974b923fb147062e1efdcec6ee4748"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libass/libass_0.17.5_x86_64.deb",
+      "sha256": "404eabbea13cb89b29ec79f9a822f60481f0fa4c102d01b41d9b705eb1ce8414"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libavif/libavif_1.4.2_x86_64.deb",
+      "sha256": "2995057bb9e8bd7875cc714c9fb008c7806b98327a6221a788f6fcf50fcea1d9"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libb/libbluray/libbluray_1.5.2_x86_64.deb",
+      "sha256": "7eccb066619605ebdb2683d60c7635f70ba7e438c0c8a05c42f9f032d2fb6ab7"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libb/libbs2b/libbs2b_3.1.0-2_x86_64.deb",
+      "sha256": "048022121af8f3ad3ae7a23bd91f3e1a1e76541b5cf8c57cd77928e35d6ba3ea"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libb/libbz2/libbz2_1.0.8-8_x86_64.deb",
+      "sha256": "f6f81d38a40c1626202da1e87727e5a3e6de296b1c0eb252af8948646b164ca0"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libc++/libc++_30_x86_64.deb",
+      "sha256": "c9bcd9a8067a19c9c0e4893a72d314a2e37d6b67ce8dd05c67b9bbacad044b4f"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libcairo/libcairo_1.18.6_x86_64.deb",
+      "sha256": "2a49658109829355c7c2e1530f71f1fc53971b3431681c4cbd55912a6ef3e656"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libcrypt/libcrypt_0.2-7_x86_64.deb",
+      "sha256": "06e906321a76279986e6942dc61a0996ca6e2f8624c076bc17f83346a1f71374"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libcurl/libcurl_8.24.0-1_x86_64.deb",
+      "sha256": "6fb567937225f570865d9c2ed9c9cf298ae816a20299435a0a6d3d50814d575a"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libd/libdav1d/libdav1d_1.5.5_x86_64.deb",
+      "sha256": "82b6d3594e2f563c55c84eb4de72bdf52f6eef806e52fb98647f6ab074dfebc2"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libd/libdb/libdb_18.1.40-6_x86_64.deb",
+      "sha256": "ea4f216fb8472dbc7a9876eedb7f40c0f33d6be3a48109d4bf32b32d2c67b2e5"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libd/libdrm/libdrm_2.4.134_x86_64.deb",
+      "sha256": "7d374e5286a4764b7329bff3b2690e9e2498c8fba86e2624cc35b276d710bb08"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libd/libdvdnav/libdvdnav_7.0.0_x86_64.deb",
+      "sha256": "686ba8a5bd1530963b5b8a5df3d1aa15bce40c973fb83f268e56337527e93136"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libd/libdvdread/libdvdread_7.1.1_x86_64.deb",
+      "sha256": "8f74f292de2fbcb9953ac3c04e674b58fe45851b5a4a4a65bf418e9c09dedb29"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libe/libexpat/libexpat_2.11.0_x86_64.deb",
+      "sha256": "0e703576d59ac8bd4d3592786ac7932338fea8bdce032d052bf0edbc6dce8675"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libf/libffi/libffi_3.8.3_x86_64.deb",
+      "sha256": "b75e943f172715eaea431536a82993fcb5faecbcd35594155191ba99f371e473"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libf/libflac/libflac_1.5.0-1_x86_64.deb",
+      "sha256": "2f07360bfa8c876eeb73cd566c4c0bde19345645dcae4fbc6db14cc12301c6e3"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libg/libgeos/libgeos_3.15.1_x86_64.deb",
+      "sha256": "eec9d6f62197a425c8cf068bb6cee288febea719d01c184bae235192bc1139f5"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libg/libglvnd/libglvnd_1.7.1_x86_64.deb",
+      "sha256": "5f735dd814598f9238bbaf6664e20b5bfa3c639af8baa4d7d35578caf79dc6e7"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libg/libglvnd-dev/libglvnd-dev_1.7.1_all.deb",
+      "sha256": "7046ec66dcea00b40e4972ab4e788c4cf184abd179bb40c0d4b5c45adee5a724"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libg/libgraphite/libgraphite_1.3.15_x86_64.deb",
+      "sha256": "c82bd46d191d4cbf08547f3537200c5c459ec1dcbb82fcd05b3704f05f47bc21"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libice/libice_1.1.2-1_x86_64.deb",
+      "sha256": "062e08f666caee77434851629bd82451f81051af7ff89e1c5f73c635013eeb94"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libiconv/libiconv_1.19.1_x86_64.deb",
+      "sha256": "3eb0c454676ad24d26c79601721b2eb3f9485c611ad0179fb86b17229344f46d"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libicu/libicu_79.1_x86_64.deb",
+      "sha256": "541410d7b425ebde5d4027c86218081925b15dc1e5cffaa45449bdc4b2256251"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libimagequant/libimagequant_4.4.1_x86_64.deb",
+      "sha256": "21fbf2645215cd46cac228d11d8410303a23eec115469c531dd9b25a0668664d"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libj/libjpeg-turbo/libjpeg-turbo_3.2.2_x86_64.deb",
+      "sha256": "ef41004b4170ed6f947a68a79e1e745bd772432024e40341b9276cd596ec748a"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libj/libjxl/libjxl_0.13.0-1_x86_64.deb",
+      "sha256": "39cc2c5d4be655cf57ebd27634b33bfe32c8915626302c5364298a2f49f47809"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libl/liblzma/liblzma_5.8.5_x86_64.deb",
+      "sha256": "20dc2c751cea414312fb1e06c9835e0c31f7ad7a57643745d78fe133878c49f7"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libl/liblzo/liblzo_2.10-5_x86_64.deb",
+      "sha256": "90fe00b4b8746317c3698d50294fced19df5741e5e5f81e33cc90c86693398c7"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libm/libmagic/libmagic_5.48-3_x86_64.deb",
+      "sha256": "21d3bdc1434435745cfd4d964452f061a405b7e56bf28b99113926872b0bcb4f"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libm/libmp3lame/libmp3lame_4.1_x86_64.deb",
+      "sha256": "8521bb0995fb1d564a827759ce877a99fbf503e085ba6cab141d8318a5583672"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libm/libmpg123/libmpg123_1.33.7_x86_64.deb",
+      "sha256": "d39a982b5080b1a01f3d21707d4de72ea6ce13ab795548fa307bafdb4c4c0323"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libm/libmysofa/libmysofa_1.3.5_x86_64.deb",
+      "sha256": "f81064e2cf5ed2b6d73301b1f594a525f3d699b201fffc3c7c9cb1eb3c156b6d"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libn/libnghttp2/libnghttp2_1.72.0_x86_64.deb",
+      "sha256": "6a6d7a32dbbd1f24ee06cfd721a73cfbea0889cf149f9a208908bd5e253022d1"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libn/libnghttp3/libnghttp3_1.20.0_x86_64.deb",
+      "sha256": "f9d960d7211ae097a30b98e4060bf680499b18fba2a6f00851c77c8e2505c19d"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libn/libngtcp2/libngtcp2_1.27.0_x86_64.deb",
+      "sha256": "5af768a79ed76765b78b4c640c400e203a19fc050618462d3424826bdd058e14"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libo/libogg/libogg_1.3.6-1_x86_64.deb",
+      "sha256": "55dd0908feb56bec69fdf1c0aaeedb73f6c74cc28495c0d640172845863c9eed"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libo/libopenblas/libopenblas_0.3.34-1_x86_64.deb",
+      "sha256": "c2da1f1965752632a5dcce03663b44d172166b4f7b38191ac09b867f075c6a5d"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libo/libopencore-amr/libopencore-amr_0.1.6-1_x86_64.deb",
+      "sha256": "820cb0c2be317bea917e3ae5a083c4d2bfa095367ad4b623b4696f258c032db4"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libo/libopenmpt/libopenmpt_0.8.11_x86_64.deb",
+      "sha256": "ab3f44b761498c9b8dca9da6262428636ab27a17ad9711df3092989bf0ac559b"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libo/libopus/libopus_1.6.1_x86_64.deb",
+      "sha256": "724f0215e78a21a02f8dd01dd6c78d6cea71457c8080be99f984f5d8c8f5e4d9"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libp/libpixman/libpixman_0.46.4-1_x86_64.deb",
+      "sha256": "169e3ce2e2adf1cbb51c39fc7e7e2532f519b3e5362fef24e895d6c98e82a8f5"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libp/libplacebo/libplacebo_7.387.0_x86_64.deb",
+      "sha256": "8a306edec39eef00c9feaadc5799ad41287786e4aeda8900c649cd01dc4950ba"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libp/libpng/libpng_1.6.59_x86_64.deb",
+      "sha256": "b5bbc3c552255d072ac5e53ec7641128f373d09e404abd01a8285b1a4a7f324c"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libp/libprotobuf/libprotobuf_2:36.2-1_x86_64.deb",
+      "sha256": "d661707eeedbfa5ac16f37c36e79ffa17f8d9c7362ea7fba6a682fe86765f14e"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libr/libraqm/libraqm_0.11.0_x86_64.deb",
+      "sha256": "f2e9d45c4b342fdb94736f1ba9d686f60b3c7dc20e2884325017d28b721f0fd7"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libr/librav1e/librav1e_0.8.1_x86_64.deb",
+      "sha256": "6a40a0e0633d49f3eb222ad345dcb579aacdccf211645017ad95c83a15a6f0dc"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libr/libre2/libre2_2026-12-08-0_x86_64.deb",
+      "sha256": "3e304618928fff00ebb19008cafc1e083f8259be5f8a06661af2103dd23d800a"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libr/libresolv-wrapper/libresolv-wrapper_1.1.8_x86_64.deb",
+      "sha256": "0d4456f8ffb58f8fc072ae00c5317739428e02d65e46d0bdb057ed3053013079"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libsamplerate/libsamplerate_0.2.2-4_x86_64.deb",
+      "sha256": "ab641f508e9846952edbd452c9661810c723787c40dc309e582c7a27a4333fb3"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libsm/libsm_1.2.6-1_x86_64.deb",
+      "sha256": "3f9bb728d06f7ead22411f440e89580038f4f9ab064acf9139a20d1d778d0d72"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libsndfile/libsndfile_1.2.2-3_x86_64.deb",
+      "sha256": "5c2a37ce7703dc05fc1eb014ced672e4783eae7929983c3d4298a3b1eb500361"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libsodium/libsodium_1.0.23_x86_64.deb",
+      "sha256": "262b6d902be994975b4ba6504b6a0087efb18ed24118be83c481b108fea5a745"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libsoxr/libsoxr_0.1.3-8_x86_64.deb",
+      "sha256": "3cd66761119a4f4cb621a701279c2b2edc9a6c4e9f1872dbfc8058fb76c6a66f"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libsqlite/libsqlite_3.55.0_x86_64.deb",
+      "sha256": "442ae4df82e7777b04f04678de190a63dad8bed5ba8fde07bfa1cfdd55c419a9"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libsrt/libsrt_1.5.7-1_x86_64.deb",
+      "sha256": "2c63380d1cf79f08d715e5341b2174ade722432eb200fed07622f61731f6792d"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libssh/libssh_0.12.2-1_x86_64.deb",
+      "sha256": "f2a6a4ebaefc9279b1079915eef508a6820250455f661e078e51e1cb88a3f88d"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libssh2/libssh2_1.11.1-3_x86_64.deb",
+      "sha256": "8b02b130eaeba13498e41af58144a196cebe68b87fd2b07024bfe3d0c5d839bc"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtheora/libtheora_1.2.0-1_x86_64.deb",
+      "sha256": "b1903d622483976402e2554df61845c7b789b36a7b86fda087307e19802d2d7c"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtiff/libtiff_4.7.2_x86_64.deb",
+      "sha256": "8548fb44835a463fa1a0c1d770c0bae9e327b0af567682113f01cac2673d3f6a"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libu/libudfread/libudfread_1.2.0_x86_64.deb",
+      "sha256": "b5ce605b0476947c7c9ed64bbb16af18fdbfe1a5fd81060984671507f312e2d9"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libu/libuuid/libuuid_2.42.4_x86_64.deb",
+      "sha256": "0eed64e2cb1cb22e214e29e25c73e278a48b216042884253dc29896027a7c3d8"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libv/libv4l/libv4l_1.32.0-1_x86_64.deb",
+      "sha256": "d649f1038a31beda735a788d0741c93b75211f97a2ad61bffb212bde287489db"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libv/libvidstab/libvidstab_1.1.2_x86_64.deb",
+      "sha256": "447b6ec815f7240f7900df6b98e2803594d3a2b392437bc6fefd4bbd4841b926"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libv/libvmaf/libvmaf_3.2.1_x86_64.deb",
+      "sha256": "f789d61e510dc6da7c19ef3912b8f2f09365d2a40c68f73550ce4d7b66233ead"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libv/libvo-amrwbenc/libvo-amrwbenc_0.1.3-2_x86_64.deb",
+      "sha256": "c66b14c24adc1f26436dbe4e5703c039f87c2d0a3dafce360af083ca071e7022"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libv/libvorbis/libvorbis_1.3.7-4_x86_64.deb",
+      "sha256": "9515c03de58faa17e2e19deb78da09289c90b939c17fcbaf4b171aebfefb65bf"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libv/libvpx/libvpx_1:1.17.0_x86_64.deb",
+      "sha256": "f7716a1eaad1d727a0eca42f3761188f1539186260f8deca248eef77e0d238d1"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libw/libwayland/libwayland_1.26.0_x86_64.deb",
+      "sha256": "f7baf22d7ce1c3b6677308387dee2b3c1a4f1dec420103d7aebdf1d8fecdcf9c"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libw/libwebp/libwebp_1.6.0.0.0.1+really1.6.0_x86_64.deb",
+      "sha256": "3274f3b6b3b765ed5cfb3d33cf309a2222de7766ad53f0eaefcbe89563f2f7a3"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libx11/libx11_1.8.14_x86_64.deb",
+      "sha256": "e155dc1171b12a3f625e8516aa195d3c4ac63b850b079b203029b1b0874d497d"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libx264/libx264_1:0.164.3191-1_x86_64.deb",
+      "sha256": "b71ce302a81561c0e30ae65980b541b508dbe804fadc3eb402ba90085d0c1024"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libx265/libx265_4.4_x86_64.deb",
+      "sha256": "352e5afc2a79ee6939bd17376ada056bf4d3d331fe9582b10b49be892ed142f0"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxau/libxau_1.0.12-2_x86_64.deb",
+      "sha256": "b964143f84f11270ba14baf9a747b9732f5a9b84d2ca0e70ca26ba0364e0ce0b"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxcb/libxcb_1.17.0-1_x86_64.deb",
+      "sha256": "38da04c89e95026282c1277ca475fe02aca78735e0af48e3aada6b5aed78b894"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxdmcp/libxdmcp_1.1.5-2_x86_64.deb",
+      "sha256": "814a80d52fdfd193286f3a2e50215a10f03f6e64579cbdef3886cf499adf896d"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxext/libxext_1.3.7_x86_64.deb",
+      "sha256": "91e33ce5d5ebc26118bc3e2f3266f508fd94ea512b6df4ed633118f4d754eb2c"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxi/libxi_1.8.4_x86_64.deb",
+      "sha256": "c558ba4529a341bc2e3f1aa8decc0602aaa3f92812bb22405b9c6e644e54f174"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/libx/libxkbcommon/libxkbcommon_1.13.3_x86_64.deb",
+      "sha256": "c88a3da4b56e282b7dd0e4fe3089b0f7848a69dc1a30f819917c6d94d861342b"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxml2/libxml2_2.15.4-1_x86_64.deb",
+      "sha256": "b25b5b18185b4d9f61fc63d2d8ec11fadb5755b42e01c6afef9f5ad2abd6fb78"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxrender/libxrender_0.9.13_x86_64.deb",
+      "sha256": "1012ac70271b64ad7419e4a97887c0f694323f517e6ae43e6d2a8f7d1b57f5c1"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxshmfence/libxshmfence_1.3.3-1_x86_64.deb",
+      "sha256": "5278f6371b1847b657bfd320d7e234c6858921737e2b14f6b2174cd46fa25732"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libz/libzimg/libzimg_3.0.6_x86_64.deb",
+      "sha256": "a77720138851bd3f517e0a5f1507461f1dfe9152cc38c3763f3478c0a8cec443"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libz/libzmq/libzmq_4.3.5-2_x86_64.deb",
+      "sha256": "124f76f0a8b275cdfe15122311aede2fb78483151f105090f9f6dc8a86bf59c9"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/l/littlecms/littlecms_2.20_x86_64.deb",
+      "sha256": "bfc8c267668667787c7b1397bc57473cf25370c104ef5519527df83f6cf21d1b"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/m/make/make_4.4.1-1_x86_64.deb",
+      "sha256": "c9e19246851d1c1aec6b29ac0d5c4dc851cf01158f8b7e0593f72855180e906d"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/m/mesa-vulkan-icd-swrast/mesa-vulkan-icd-swrast_26.3.2_x86_64.deb",
+      "sha256": "32a4b466ead7cdc1415298b268668d8ca064e5f549878bd6815821070987df4e"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830_x86_64.deb",
+      "sha256": "3f30f53c6a41c8450d146d4d42611a44be6ba0a8de1e8bb4dc903109a5fc3ff1"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses-ui-libs/ncurses-ui-libs_6.6.20260307+really6.5.20250830_x86_64.deb",
+      "sha256": "1193618e18f579eb86064e00648d80648eaec5da70c0a5b944ac1315d209d16e"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/ocl-icd/ocl-icd_2.3.5_x86_64.deb",
+      "sha256": "453a41d9c6dfac297f3a01101d9b3f32e37b88a93562027fba292a1bdcdd664b"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/onnxruntime/onnxruntime_1.32.0_x86_64.deb",
+      "sha256": "cd7b07bff81bcd00ad5d928ed5403e7770965ce714028b21dd49396c2ab5119e"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/o/opencv/opencv_5.1.0_x86_64.deb",
+      "sha256": "14fa1997a4826219da63dc64f05712b777a5062b9928f88b012ad2bdbc674bba"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/o/opencv-python/opencv-python_5.1.0_x86_64.deb",
+      "sha256": "5821d00ebe186a03e69731a9e7f0f4a319df87379cfeb330c36bd28173c0b9ba"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/opengl/opengl_4.5_all.deb",
+      "sha256": "dc6db4e3ecc84e31a2ddbd6ed71fe3ca7592a95823a08f099e479ceb77c90d99"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openjpeg/openjpeg_2.5.4_x86_64.deb",
+      "sha256": "e66866f64446380a6d8bec217d54dac08d163c6d3ce81cf341b50a218174a29a"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl/openssl_1:4.1.1_x86_64.deb",
+      "sha256": "df37942cf8c626a925392607e920c1ba4e2afd6ff7a38c9b601bbce30c4e240c"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl3/openssl3_3.6.5_x86_64.deb",
+      "sha256": "33c810354e863777744b9fe8e30ab370ccdd57f01a949fd5af7d1e6d9eb631f9"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/pcre2/pcre2_10.50_x86_64.deb",
+      "sha256": "8e56597a60a92cd0074d3b55f548bc82032f915bf6b0f96d608a9a90844f0396"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/protobuf/protobuf_2:36.2-1_x86_64.deb",
+      "sha256": "14c37c9092d4c510fae3fa70da45f4849f6f764db5d82c9e97ed8d7d1d336b6e"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/python/python_3.14.11_x86_64.deb",
+      "sha256": "4e6e71333ea5a049da043f033d50464aa134ec0bee6ef4cb3b0b3aff1b11de6c"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/python-numpy/python-numpy_2.5.5_x86_64.deb",
+      "sha256": "d85e305cf234e7cac71b1a824e3cf293ac6ee7107dbc5a0c68fa5e0e4ac6f634"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/python-onnxruntime/python-onnxruntime_1.32.0_x86_64.deb",
+      "sha256": "73d23e45c70d6a1aba7d6966a3bab7be056312d0d03a2ec20f7613243e6df04f"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/python-pillow/python-pillow_13.0.0_x86_64.deb",
+      "sha256": "25458f8872d1a28a1b42f77bd39972a769fa55ec8931e6035518081b942031ad"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/q/qt6-qtbase/qt6-qtbase_6.12.1-2_x86_64.deb",
+      "sha256": "78a640575d7651bf863dd8f24c496d29b26aef4087c24389215423b1debba836"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/readline/readline_8.3.6_x86_64.deb",
+      "sha256": "e9684798d13ede05f785315f68d3ff739563db2abef0e73db4dc9b8e17ded368"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/resolv-conf/resolv-conf_1.3-1_all.deb",
+      "sha256": "0305ab0dfde3fdc5adafb673f4b920d20f4532a19cbfa9981429e2428601e974"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/rubberband/rubberband_4.0.0-1_x86_64.deb",
+      "sha256": "e730332f93c558c207c26b024bf5a50985bdbe0531361fbc86feab9d7cce7633"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/s/svt-av1/svt-av1_4.3.0_x86_64.deb",
+      "sha256": "1113fe77be4c29e5492a22c3f3b7d23c8cbbe9d29f4dd02bc64470ead0531a6f"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/t/ttf-dejavu/ttf-dejavu_2.37-8_all.deb",
+      "sha256": "3fa9352d528cb19aebcdd2de5d1fb0cb67b201be3ae264207fc1a277d2cfd6da"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/v/vulkan-icd/vulkan-icd_0.1-1_all.deb",
+      "sha256": "d8d99b23502a3ff5952bc4d1c64375189c6aabce21729a96ccfee64677535329"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/v/vulkan-loader/vulkan-loader_0.0.3_all.deb",
+      "sha256": "d290a35afb15217b4da0858bb149d6900f92ee25970b5febd6ea4f2c6d29e2be"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/v/vulkan-loader-generic/vulkan-loader-generic_1.4.372_x86_64.deb",
+      "sha256": "a3b5269a6f7298cad8e526ff952ab265c70e35934d1190fddaf15cde5b5c7cad"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/w/which/which_2.26_x86_64.deb",
+      "sha256": "257a8b29a0eb71cc4c5a6784d132cef5639a23988f6a5ba29a293ccd1e74fe15"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/x/xcb-util/xcb-util_0.4.1-1_x86_64.deb",
+      "sha256": "ad2f3098378db6acd008f69dbbd9deef15ef6074f21a179cb535275aa93977b5"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/x/xcb-util-cursor/xcb-util-cursor_0.1.6_x86_64.deb",
+      "sha256": "4d9a23656763fe845caac91b91174223049eb6a707eaac841a30774ae91794b1"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/x/xcb-util-image/xcb-util-image_0.4.1-2_x86_64.deb",
+      "sha256": "8d5411dbf1401dcaff03a1db40e5d4f47f36df1fb8538ee8ed2889c16cfb8e63"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/x/xcb-util-keysyms/xcb-util-keysyms_0.4.1-1_x86_64.deb",
+      "sha256": "0d03770ee07ebbca411fbca6bfbe9c4dc734cd47e8226cafdeb9474c71ba0479"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/x/xcb-util-renderutil/xcb-util-renderutil_0.3.10-1_x86_64.deb",
+      "sha256": "3685d42c5483267d6d89c9bfb59e8dd601a40d5849f82322839802bce938aec1"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/x/xcb-util-wm/xcb-util-wm_0.4.2-1_x86_64.deb",
+      "sha256": "3f20b507de472a1715e3b6c57c1fa30dd0eb951b51154523140fc3060b51e914"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/x/xdg-utils/xdg-utils_1.2.1-2_all.deb",
+      "sha256": "1387044bea3f354a9ff04c1c3455cc9bbba67a6f575b880cc7c9b3bf5658fd0c"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/x/xorg-xprop/xorg-xprop_1.2.8_x86_64.deb",
+      "sha256": "69b430393363e6845be8cde2c866f2d02d518534da1548daaff98093ed5ea37a"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/x/xvidcore/xvidcore_1.3.7-1_x86_64.deb",
+      "sha256": "fb523353406710cbe9fbaac4fc4ba0048da4fb1be06e89f0be1369abf75b63ed"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zlib/zlib_1.4_x86_64.deb",
+      "sha256": "55ab8f16e492d6ed03c2e2bf701af52cf54a313442dd7adedd3d6f3e3eba2e4f"
+    },
+    {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zstd/zstd_1.6.0_x86_64.deb",
+      "sha256": "ca9b36002f306ce1f442867f778276eb9c3b7ce81e5f9ef61c6e03efbaf6b041"
+    },
+    {
+      "sha256": "bebbc52598886480f4d861c575dc2b020785d6c04e1308680ddcc545e1b94c66",
+      "url": "https://files.pythonhosted.org/packages/23/01/76b6bf563fe907597cf58f10d10168e93fe588b6db9f2658db87e87efa7e/av-19.0.2.tar.gz"
+    },
+    {
+      "sha256": "9882bd889f27da78add4dd6f881d25697efc740bf840274e749988d25496c8e1",
+      "url": "https://files.pythonhosted.org/packages/f6/21/3c06205bb407e1f79b73b7b4dfb3950bd9537c4f625a68ab5cc41177f5bc/pyclipper-1.4.0.tar.gz"
+    },
+    {
+      "sha256": "902a9e03fcb4e960a7c9c3598e79d66dd02b78f9b344899ec8ace64a0ef0ce6a",
+      "url": "https://github.com/tur-pypi-dists/python3.14-pydantic_core/releases/download/v2.50.5/pydantic_core-2.50.5-cp314-cp314-android_24_x86_64.whl"
+    },
+    {
+      "sha256": "2ed4ecb28320a433db18a5bf029986aa8afcfd740745e78847e330d5d94922a9",
+      "url": "https://files.pythonhosted.org/packages/4d/bc/0989043118a27cccb4e906a46b7565ce36ca7b57f5a18b78f4f1b0f72d9d/shapely-2.1.2.tar.gz"
+    }
+  ]
+}

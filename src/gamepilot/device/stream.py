@@ -35,7 +35,16 @@ class StreamStartError(DeviceError):
 
     def __init__(self, stage: str, code: int | None, diagnostic: str):
         reason = "超时" if code is None else f"失败（画面服务退出码 {code}）"
-        super().__init__(stage + reason)
+        # Exit code 137 alone says nothing about why the service was stopped.
+        # Show a cause only if the display service actually reported it.
+        message = stage + reason
+        if re.search(r"\bSecurityException:\s*Requires\s+(?:android\.permission\.)?ADD_TRUSTED_DISPLAY\b", diagnostic):
+            message += "。系统拒绝创建受信任的后台屏幕（ADD_TRUSTED_DISPLAY）"
+        elif "Could not create display" in diagnostic:
+            message += "。系统未能创建后台屏幕，请导出本轮报告"
+        elif stage == "获取后台屏幕编号":
+            message += "。未收到屏幕编号，请导出本轮报告"
+        super().__init__(message)
         self.diagnostic = diagnostic
 
 
@@ -80,8 +89,11 @@ class ScreenStream:
                        creationflags=NO_WINDOW)
         subprocess.run(self._adb("push", str(SERVER_LOCAL), SERVER_REMOTE), check=True, capture_output=True, creationflags=NO_WINDOW)
         subprocess.run(self._adb("forward", f"tcp:{self.port}", "localabstract:scrcpy"), check=True, capture_output=True, creationflags=NO_WINDOW)
+        # In direct mode the local sh must become the server. Otherwise stop()
+        # can kill only the wrapper, leaving an idle virtual display alive.
         server = subprocess.Popen(self._adb(
-            "shell", f"CLASSPATH={SERVER_REMOTE}", "app_process", "/", "com.genymobile.scrcpy.Server",
+            "shell", f"CLASSPATH={SERVER_REMOTE}", *(["exec"] if self.serial == DIRECT else []),
+            "app_process", "/", "com.genymobile.scrcpy.Server",
             SERVER_VERSION, "tunnel_forward=true", "audio=false", "control=false", "cleanup=false",
             "send_device_meta=false", "send_dummy_byte=false",
             *([f"new_display={self.new_display}", "vd_system_decorations=false"] if self.new_display
@@ -93,7 +105,8 @@ class ScreenStream:
         # One reader owns stdout (including stderr). Reading it again on exit lost
         # scrcpy's actual error whenever the display-id reader got there first.
         lines = deque(maxlen=10)
-        reader = threading.Thread(target=self._read_server_log, args=(server, lines), daemon=True)
+        denials = deque(maxlen=1)
+        reader = threading.Thread(target=self._read_server_log, args=(server, lines, denials), daemon=True)
         reader.start()
         deadline = time.monotonic() + timeout
 
@@ -102,6 +115,11 @@ class ScreenStream:
             self.stop()
             reader.join(timeout=0.5)
             details = " | ".join(lines.copy()) or "无服务输出"
+            # The last ten messages may all be cleanup messages. Keep the last
+            # trusted-display denial even if the log ring has already turned over.
+            denial = denials[0] if denials else ""
+            if denial and denial not in details:
+                details = denial + " | " + details
             profile = self.new_display or "主屏"
             raise StreamStartError(stage, code, f"scrcpy {SERVER_VERSION}-gp {profile} {self.encoder or '默认编码器'} · {details}")
 
@@ -133,14 +151,16 @@ class ScreenStream:
                 fail("等待首帧画面")
             time.sleep(0.05)
 
-    def _read_server_log(self, server: subprocess.Popen, lines: deque) -> None:
+    def _read_server_log(self, server: subprocess.Popen, lines: deque, denials: deque) -> None:
         """The server prints "New display: 1280x800/200 (id=12)"; taps and app starts need that id."""
         with server.stdout as output:
             for line in output:
                 m = re.search(rb"New display.*id=(\d+)", line)
-                if self.new_display and m:
+                if self.new_display and m and int(m.group(1)) > 0:
                     self.display_id = int(m.group(1))
                 text = line[:320].decode(errors="replace").strip()
+                if "SecurityException" in text and "ADD_TRUSTED_DISPLAY" in text:
+                    denials.append(text)
                 # A long Java stack must not evict the exception or its cause.
                 if text and not text.startswith("at "):
                     lines.append(text)
@@ -230,6 +250,10 @@ class ScreenStream:
             self._sock.close()
         for p in self._procs:
             p.kill()
+            try:
+                p.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
         self._procs.clear()
         subprocess.run(self._adb("forward", "--remove", f"tcp:{self.port}"), capture_output=True,
                        creationflags=NO_WINDOW)

@@ -3392,8 +3392,11 @@ function renderUpdateUI() {
   const curCode = d?.current?.version_code || androidAppVer()?.versionCode || 0;
   const curStr = `v${curName}${curCode ? `（${curCode}）` : ""}`;
   let lines = [`<div><b>当前版本</b>：${esc(curStr)}</div>`];
+  if (d?.current?.abi) lines.push('<div class="upd-meta">设备架构：' + esc(d.current.abi) + '</div>');
   if (!d) {
     lines.push('<div class="upd-meta">正在读取版本信息…</div>');
+  } else if (d.checking || updChecking) {
+    lines.push('<div class="upd-meta">正在检查当前设备的更新…</div>');
   } else if (!d.configured) {
     lines.push('<div class="upd-meta">尚未配置更新地址（可在 config/update.yaml 填写 manifest_url 或 github_repo）。</div>');
   } else if (hasNew) {
@@ -3402,6 +3405,8 @@ function renderUpdateUI() {
     if (meta) lines.push(`<div class="upd-meta">${esc(meta)}</div>`);
   } else if (d.status === "ok") {
     lines.push(`<div>当前已是最新版本</div><div class="upd-meta">上次检查：${esc(fmtCheckedAt(d.checked_at))}</div>`);
+  } else if (d.status === "no_compatible_apk") {
+    lines.push('<div>目前没有适用于 ' + esc(d.current.abi) + ' 的新版安装包，可继续使用当前版本。</div>');
   } else if (d.status === "error") {
     lines.push(`<div class="upd-err">检查失败：${esc(d.error || "无法连接更新源")}</div>`);
   } else {
@@ -3413,7 +3418,7 @@ function renderUpdateUI() {
   $("upd-notes").hidden = !notes;
   $("upd-notes").textContent = notes;
 
-  const inAppSupported = hasAndroidUpdater() && hasNew && !!d.latest.download_url;
+  const inAppSupported = hasAndroidUpdater() && hasNew && !!d.latest.download_url && /^[a-f0-9]{64}$/i.test(d.latest.sha256 || "");
   const browserUrl = d?.status === "error" ? d.release_page : hasNew ? (d.latest.download_url || d.latest.page_url) : "";
   const dlActive = dl && ["downloading", "verifying", "ready", "installing", "error"].includes(dl.state);
   const sameVer = dl && (!dl.version || !hasNew || dl.version === d.latest.version_name);
@@ -3441,8 +3446,8 @@ function renderUpdateUI() {
   }
 
   $("upd-busy").hidden = !(hasNew && running);
-  $("upd-check").disabled = updChecking || !!(dl && (dl.state === "downloading" || dl.state === "verifying"));
-  $("upd-check").textContent = updChecking ? "检查中…" : "检查更新";
+  $("upd-check").disabled = updChecking || !!d?.checking || !!(dl && (dl.state === "downloading" || dl.state === "verifying"));
+  $("upd-check").textContent = updChecking || d?.checking ? "检查中…" : "检查更新";
   $("upd-ignore").hidden = !hasNew;
   $("upd-ignore").textContent = d?.ignored ? "取消忽略" : "忽略此版本";
 
@@ -3480,12 +3485,21 @@ function startUpdDlPoll() {
 async function loadUpdate(auto = 1, retry = 0) {
   try {
     const r = await fetchT(updQuery(auto), 8000);
-    if (!r.ok) return;
+    if (!r.ok) throw new Error("update status");
     updData = await r.json();
     renderUpdateUI();
     updPopOnce();
-    if (updData.checking && retry < 6) setTimeout(() => loadUpdate(0, retry + 1), 1500);
-  } catch {}
+    if (updData.checking && retry < 12) setTimeout(() => loadUpdate(0, retry + 1), 1500);
+    else if (updData.checking) {
+      updData = { ...updData, checking:false, status:"error", error:"检查更新超时，请重试" };
+      renderUpdateUI();
+    }
+  } catch {
+    if (updData?.checking) {
+      updData = { ...updData, checking:false, status:"error", error:"读取更新状态失败，请重试" };
+      renderUpdateUI();
+    }
+  }
 }
 // 打开 App 时有新版本（没点过「忽略」）就直接弹出更新窗口（用户 2026-12-11）；同一个版本每次打开 App 只弹一次
 function updPopOnce() {
@@ -3503,8 +3517,10 @@ async function checkUpdateNow() {
     const r = await fetchT("/api/update/check", 18000, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (r.ok) {
       updData = await r.json();
-      if (!updData.configured) toast("尚未配置更新地址");
+      if (updData.checking) setTimeout(() => loadUpdate(0), 800);
+      else if (!updData.configured) toast("尚未配置更新地址");
       else if (updData.status === "ok" && !updData.has_update) toast("当前已是最新版本");
+      else if (updData.status === "no_compatible_apk") toast("目前没有适用于 " + updData.current.abi + " 的新版安装包");
       else if (updData.status === "error") toast("检查更新失败：" + (updData.error || ""));
     }
   } catch { toast("检查更新超时"); }

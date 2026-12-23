@@ -22,7 +22,17 @@ final class Engine {
     static final String DIR = "/data/local/tmp/gamepilot";
     static final String PANEL = "http://127.0.0.1:47820/";
     // 运行环境换了（重打 runtime.tar.gz）就改这个，手机上才会重新解压那 150 MB
-    static final String RUNTIME_VERSION = "py3.14.10-termux-20261202";
+    static final String RUNTIME_VERSION = "x86_64".equals(BuildConfig.ENGINE_ABI)
+            ? "py3.14.11-termux-x86_64-20261222" : "py3.14.10-termux-20261202";
+
+    static String abiError() {
+        String abi = AppUpdater.primaryAbi();
+        if (BuildConfig.ENGINE_ABI.equals(abi)) return null;
+        if ("arm64-v8a".equals(abi) || "x86_64".equals(abi)) {
+            return "当前安装包是 " + BuildConfig.ENGINE_ABI + " 版，请安装 AutoLabs 的 " + abi + " 版。";
+        }
+        return "这台设备的架构为 " + abi + "，AutoLabs 只支持 arm64-v8a 和 x86_64。";
+    }
 
     private Engine() {}
 
@@ -60,15 +70,25 @@ final class Engine {
 
     /** 引擎正在跑任务（或问不到）：这时候不能停它换代码。 */
     static boolean busy() {
+        WakePlan plan = wakePlan();
+        if (plan != null) return plan.active || plan.due;
+        // Older engines have no wake endpoint. Keep their update path usable on API 30–32.
+        HttpURLConnection c = null;
         try {
-            HttpURLConnection c = (HttpURLConnection) new URL(PANEL + "api/state").openConnection();
+            c = (HttpURLConnection) new URL(PANEL + "api/state").openConnection();
             c.setConnectTimeout(1500);
             c.setReadTimeout(5000);
-            byte[] body = c.getInputStream().readAllBytes();
-            c.disconnect();
-            return new String(body, "UTF-8").contains("\"status\":\"running\"");
-        } catch (Exception e) {
+            try (java.io.BufferedReader in = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                String body = in.readLine();
+                if (body == null) return true;
+                new JSONObject(body);
+                return body.contains("\"status\":\"running\"") || body.contains("\"probing\":true");
+            }
+        } catch (Exception unavailable) {
             return true;
+        } finally {
+            if (c != null) c.disconnect();
         }
     }
 
@@ -106,6 +126,9 @@ final class Engine {
 
     /** 从 APK 里把运行环境和代码解到 /data/local/tmp/gamepilot；先解到临时目录验完再切换，防止中断变砖。 */
     static synchronized Shell.Result install(Context ctx) {
+        String error = abiError();
+        if (error != null) return new Shell.Result(-1, error);
+        if (alive() && busy()) return new Shell.Result(-1, "任务或自测进行中，请在空闲时重试");
         String apk = ctx.getApplicationInfo().sourceDir;
         String meta = apkMetaJson(ctx);
         String sh = "set -e; G=" + DIR + "; APK='" + apk + "'\n"
@@ -113,12 +136,13 @@ final class Engine {
                 + "rm -rf $G/app/.staging\n"
                 + "mkdir -p $G/app/.staging\n"
                 + "unzip -p \"$APK\" assets/app.tar | tar -xf - -C $G/app/.staging\n"
-                + "[ -d $G/app/.staging/src/gamepilot ]\n"
+                + "[ -s $G/app/.staging/src/gamepilot/mobile.py ] && [ -s $G/app/.staging/config/device.yaml ] || exit 1\n"
+                + "[ -d $G/app/.staging/packs ] && [ -d $G/app/.staging/vendor ] || exit 1\n"
                 + "[ -f $G/gp.sh ] && sh $G/gp.sh stop >/dev/null 2>&1 || true\n"
                 + "if [ \"$(cat $G/usr/.version 2>/dev/null)\" != '" + RUNTIME_VERSION + "' ]; then\n"
                 + "  rm -rf $G/usr.new; mkdir -p $G/usr.new\n"
                 + "  unzip -p \"$APK\" assets/runtime.tar | tar -xf - -C $G/usr.new\n"
-                + "  [ -d $G/usr.new/usr ]\n"
+                + "  [ -x $G/usr.new/usr/bin/python3 ] && [ -d $G/usr.new/usr/lib ] || exit 1\n"
                 + "  rm -rf $G/usr.prev; [ -d $G/usr ] && mv $G/usr $G/usr.prev || true\n"
                 + "  mv $G/usr.new/usr $G/usr && rm -rf $G/usr.new $G/usr.prev\n"
                 + "  echo '" + RUNTIME_VERSION + "' > $G/usr/.version\n"

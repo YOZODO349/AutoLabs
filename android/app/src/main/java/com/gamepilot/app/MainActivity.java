@@ -201,6 +201,13 @@ public class MainActivity extends Activity {
     };
 
     private void refresh() {
+        String abiError = Engine.abiError();
+        if (abiError != null) {
+            state.setText(abiError);
+            for (Button b : new Button[]{grant, toggle, reinstall, battery, getShizuku,
+                                        getShizukuGh, openShizuku, howto}) show(b, false);
+            return;
+        }
         new Thread(() -> {
             boolean alive = Engine.alive();
             boolean running = Shell.running();

@@ -9,7 +9,7 @@
 _Android 端本地手游日常自动化集成应用_
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![Android](https://img.shields.io/badge/Android-11%2B%20arm64-3DDC84?logo=android&logoColor=white)](android/README.md)
+[![Android](https://img.shields.io/badge/Android-11%2B%20arm64%20%7C%20x86__64-3DDC84?logo=android&logoColor=white)](android/README.md)
 [![OpenCV](https://img.shields.io/badge/OpenCV-Vision-5C3EE8?logo=opencv&logoColor=white)](https://opencv.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Panel-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-D96B27)](LICENSE)
@@ -67,14 +67,14 @@ Android App (WebView 面板 + 前台保活服务)
 
 ## 手机端安装与配置
 
-最低要求 Android 11 及以上、arm64 架构。后台建屏和注入点击依赖开源工具 Shizuku，没装过的话需要先配置：
+最低要求 Android 11 及以上。64 位 ARM 手机选 arm64-v8a，主架构为 x86_64 的安卓模拟器选 x86_64。雷电 14 已测试，建议分配至少 3 GB 内存。系统拒绝创建受信任后台屏幕时，增加内存无法解决权限问题，请先做亮屏自测。后台建屏和注入点击依赖开源工具 Shizuku，没装过的话需要先配置：
 
 1. 安装 Shizuku，任选其一：
    - 官网：<https://shizuku.rikka.app/zh-hans/download/>
    - GitHub Releases：<https://github.com/RikkaApps/Shizuku/releases>（下载 `shizuku-*.apk`）
    - Google Play 搜索 Shizuku
 2. 启动 Shizuku：打开后选择通过无线调试启动，首次使用按[官方配对教程](https://shizuku.rikka.app/zh-hans/guide/setup/)完成配对。小米 / POCO 机型记得在开发者选项里开启 `USB 调试（安全设置）`。
-3. 到本仓库 [Releases](https://github.com/YOZODO349/AutoLabs/releases) 页面下载 `AutoLabs-<版本>-arm64-v8a.apk` 并安装，建议核对发布页提供的 SHA-256 与签名证书指纹。测试版 APK 已内置 Rise of Eros 与 Cherry Tale 两个游戏包；也可按 [`android/README.md`](android/README.md) 自行构建。
+3. 到本仓库 [Releases](https://github.com/YOZODO349/AutoLabs/releases) 页面按系统首选架构下载 `AutoLabs-<版本>-arm64-v8a.apk` 或 `AutoLabs-<版本>-x86_64.apk` 并安装，建议核对发布页提供的 SHA-256 与签名证书指纹。测试版 APK 已内置 Rise of Eros 与 Cherry Tale 两个游戏包；也可按 [`android/README.md`](android/README.md) 自行构建。
 4. 打开 AutoLabs，按引导页完成 Shizuku 授权（建议选始终允许），App 会自动解压引擎运行环境，约一分钟后进入面板。
 5. 切到「定时」页运行环境检查，按提示一键补齐电池优化白名单、精确闹钟、通知权限等项目。
 6. 确认手机已装好目标游戏并手动登录过账号。未安装目标游戏时，面板顶栏会提示「未装游戏」，启动任务也会直接中止。

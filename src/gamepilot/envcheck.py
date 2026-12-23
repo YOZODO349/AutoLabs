@@ -73,7 +73,8 @@ def checks(shell: Shell, pin: dict | None = None) -> list[dict]:
 def fix(shell: Shell, item: str) -> str:
     """修一项，返回给玩家看的一句话。打开系统设置的那几项是在手机屏幕上弹出设置页。"""
     if item == "shizuku":
-        shell(f"sh -c \"$(dirname $(pm path {SHIZUKU} | head -1 | cut -d: -f2))/lib/arm64/libshizuku.so\" >/dev/null 2>&1")
+        shell('case "$(getprop ro.product.cpu.abi)" in x86_64) arch=x86_64;; arm64-v8a) arch=arm64;; *) exit 1;; esac; '
+              f'"$(dirname $(pm path {SHIZUKU} | head -1 | cut -d: -f2))/lib/$arch/libshizuku.so" >/dev/null 2>&1')
         return "已发出启动命令，几秒后再看"
     if item == "battery":
         shell(f"dumpsys deviceidle whitelist +{APP} >/dev/null; cmd appops set {APP} RUN_ANY_IN_BACKGROUND allow")

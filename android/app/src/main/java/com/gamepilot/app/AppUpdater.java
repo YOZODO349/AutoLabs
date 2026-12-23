@@ -68,7 +68,24 @@ final class AppUpdater {
 
     static String primaryAbi() {
         String[] abis = Build.SUPPORTED_ABIS;
-        return (abis != null && abis.length > 0) ? abis[0] : "arm64-v8a";
+        return (abis != null && abis.length > 0) ? abis[0] : "unknown";
+    }
+
+    // The runtime lives in assets, so Android's APK installer can't detect an ABI mismatch.
+    static boolean matchesEngine(File apk) throws java.io.IOException {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(apk)) {
+            java.util.zip.ZipEntry abi = zip.getEntry("assets/engine-abi.txt");
+            if (zip.getEntry("assets/runtime.tar") == null) return false;
+            if (abi == null) return "arm64-v8a".equals(primaryAbi()); // Legacy ARM releases
+            if (abi.getSize() < 1 || abi.getSize() > 32) return false;
+            try (InputStream in = zip.getInputStream(abi)) {
+                // DataInputStream also works on Android 11 and 12.
+                byte[] name = new byte[(int) abi.getSize()];
+                new java.io.DataInputStream(in).readFully(name);
+                return in.read() == -1 && primaryAbi().equals(
+                        new String(name, java.nio.charset.StandardCharsets.UTF_8).trim());
+            }
+        }
     }
 
     boolean canInstall() {
@@ -143,6 +160,10 @@ final class AppUpdater {
         }
         String cleanSha = expectedSha256 == null ? "" : expectedSha256.trim().toLowerCase(Locale.ROOT);
         if (cleanSha.startsWith("sha256:")) cleanSha = cleanSha.substring(7);
+        if (!cleanSha.matches("[0-9a-f]{64}")) {
+            setError("更新源缺少有效的安装包校验值，请重试或到发布页核对");
+            return;
+        }
         synchronized (lock) {
             if ("downloading".equals(state) || "verifying".equals(state)) return;
             state = "downloading";
@@ -249,6 +270,11 @@ final class AppUpdater {
                     return;
                 }
             }
+            if (!matchesEngine(part)) {
+                part.delete();
+                setError("安装包架构不匹配，需要 " + primaryAbi() + " 版");
+                return;
+            }
             if (dest.exists()) dest.delete();
             if (!part.renameTo(dest)) {
                 part.delete();
@@ -313,6 +339,15 @@ final class AppUpdater {
     }
 
     private void launchInstaller() {
+        try {
+            if (!matchesEngine(ApkProvider.apkFile(activity))) {
+                setError("安装包架构不匹配，需要 " + primaryAbi() + " 版");
+                return;
+            }
+        } catch (java.io.IOException invalid) {
+            setError("安装包无法读取，请重新下载");
+            return;
+        }
         synchronized (lock) {
             state = "installing";
             error = "";
