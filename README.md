@@ -19,7 +19,7 @@ Powered by [OpenCV](https://opencv.org/) · [RapidOCR](https://github.com/RapidA
 
 免 root · 无需连电脑 · 后台虚拟屏 · 独立游戏包扩展
 
-[目前已收录的游戏](#目前已收录的游戏) | [实现方式](#实现方式) | [手机端安装与配置](#手机端安装与配置) | [游戏包开发指南](docs/PACKS.md) | [Android 构建](android/README.md)
+[目前已收录的游戏](#目前已收录的游戏) | [实现方式](#实现方式) | [手机端安装与配置](#手机端安装与配置) | [使用手册](docs/MANUAL.md) | [常见问题](docs/FAQ.md) | [游戏包开发指南](docs/PACKS.md) | [Android 构建](android/README.md)
 
 </div>
 
