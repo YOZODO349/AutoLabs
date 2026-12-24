@@ -6,7 +6,7 @@
 G=/data/local/tmp/gamepilot
 R=$G/usr
 LOG=$G/app/runs/mobile.log
-running() { pgrep -f "gamepilot.mobile" >/dev/null; }
+running() { pgrep -f "gamepilot[.]mobile" >/dev/null; }
 case "${1:-status}" in
   start)
     rm -f $G/stop

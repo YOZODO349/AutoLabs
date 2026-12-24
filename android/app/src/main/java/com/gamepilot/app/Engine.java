@@ -131,12 +131,18 @@ final class Engine {
         if (alive() && busy()) return new Shell.Result(-1, "任务或自测进行中，请在空闲时重试");
         String apk = ctx.getApplicationInfo().sourceDir;
         String meta = apkMetaJson(ctx);
-        String sh = "set -e; G=" + DIR + "; APK='" + apk + "'\n"
+        return Shell.run(installScript(apk, meta, appVersion(ctx)), 600);
+    }
+
+    static String installScript(String apk, String meta, String version) {
+        return "set -e; G=" + DIR + "; APK='" + apk + "'\n"
                 + "mkdir -p $G/app $G/app/config $G/tmp\n"
                 + "rm -rf $G/app/.staging\n"
                 + "mkdir -p $G/app/.staging\n"
                 + "unzip -p \"$APK\" assets/app.tar | tar -xf - -C $G/app/.staging\n"
-                + "[ -s $G/app/.staging/src/gamepilot/mobile.py ] && [ -s $G/app/.staging/config/device.yaml ] || exit 1\n"
+                // 旧版 gp.sh 停机时会把点匹配成斜杠。将目录和文件名分开，避免旧脚本误杀 sh -c 本身。
+                + "module=$G/app/.staging/src/gamepilot\n"
+                + "[ -s \"$module/mobile.py\" ] && [ -s $G/app/.staging/config/device.yaml ] || exit 1\n"
                 + "[ -d $G/app/.staging/packs ] && [ -d $G/app/.staging/vendor ] || exit 1\n"
                 + "[ -f $G/gp.sh ] && sh $G/gp.sh stop >/dev/null 2>&1 || true\n"
                 + "if [ \"$(cat $G/usr/.version 2>/dev/null)\" != '" + RUNTIME_VERSION + "' ]; then\n"
@@ -155,10 +161,9 @@ final class Engine {
                 + "if [ -d $G/app/.staging/config ]; then cp -f $G/app/.staging/config/* $G/app/config/ 2>/dev/null || true; fi\n"
                 + "unzip -p \"$APK\" assets/gp.sh > $G/gp.sh.tmp && mv $G/gp.sh.tmp $G/gp.sh\n"
                 + "printf '%s' '" + meta + "' > $G/app/.apk_meta.json.tmp && mv $G/app/.apk_meta.json.tmp $G/app/.apk_meta.json\n"
-                + "echo '" + appVersion(ctx) + "' > $G/app/.version\n"
+                + "echo '" + version + "' > $G/app/.version\n"
                 + "rm -rf $G/app/.prev $G/app/.staging\n"
                 + "echo installed";
-        return Shell.run(sh, 600);
     }
 
     static Shell.Result start() {

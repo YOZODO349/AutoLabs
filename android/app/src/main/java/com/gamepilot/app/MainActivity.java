@@ -6,14 +6,18 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsetsController;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -30,11 +34,13 @@ import rikka.shizuku.Shizuku;
  * 没在跑就显示准备页：Shizuku 状态、授权、启动 / 停止引擎。
  */
 public class MainActivity extends Activity {
+    private static final int SETUP_COLOR = Color.rgb(0xf6, 0xf5, 0xf2);
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;
     private LinearLayout setup;
     private TextView state;
     private Button grant, toggle, reinstall, battery, getShizuku, getShizukuGh, openShizuku, howto;
+    private Button retryPanel;
     static final String SHIZUKU_PKG = "moe.shizuku.privileged.api";
     // Shizuku 官方下载页 / GitHub 发布页 / 官方启动教程（2026-12-11 核对过）
     static final String SHIZUKU_SITE = "https://shizuku.rikka.app/zh-hans/download/";
@@ -42,7 +48,7 @@ public class MainActivity extends Activity {
     static final String SHIZUKU_GUIDE = "https://shizuku.rikka.app/zh-hans/guide/setup/";
     private boolean panelShown;
     private FrameLayout root;
-    private int frameColor = 1;
+    private Integer frameColor;
     private volatile boolean busy;
     private AppUpdater updater;
 
@@ -51,12 +57,8 @@ public class MainActivity extends Activity {
         refresh();
     };
 
-    @Override
-    protected void onCreate(Bundle saved) {
-        super.onCreate(saved);
-        updater = new AppUpdater(this);
-        updater.cleanupStaleApk();
-        FrameLayout root = new FrameLayout(this);
+    // 准备页不依赖系统 WebView。只在引擎就绪、需要显示面板时创建。
+    private void createPanel() {
         web = new WebView(this);
         WebSettings ws = web.getSettings();
         ws.setJavaScriptEnabled(true);
@@ -77,13 +79,26 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView v, android.webkit.WebResourceRequest req,
                                         android.webkit.WebResourceError err) {
-                if (req.isForMainFrame()) showSetup();
+                if (v == web && req.isForMainFrame()) showSetup();
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
+                if (v == web) panelFailed("系统 WebView 已停止，面板无法显示。");
+                return true;
             }
         });
         web.setWebChromeClient(new WebChromeClient());
         web.setVisibility(View.GONE);
-        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
 
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        updater = new AppUpdater(this);
+        updater.cleanupStaleApk();
+        root = new FrameLayout(this);
         setup = new LinearLayout(this);
         setup.setOrientation(LinearLayout.VERTICAL);
         setup.setGravity(Gravity.CENTER);
@@ -96,6 +111,7 @@ public class MainActivity extends Activity {
         title.setGravity(Gravity.CENTER);
         setup.addView(title);
         state = new TextView(this);
+        state.setText("正在检查引擎…");
         state.setTextSize(15);
         state.setTextColor(Color.rgb(0x55, 0x55, 0x60));
         state.setGravity(Gravity.CENTER);
@@ -128,11 +144,16 @@ public class MainActivity extends Activity {
         setup.addView(toggle);
         setup.addView(reinstall);
         setup.addView(battery);
-        setup.setBackgroundColor(Color.rgb(0xf6, 0xf5, 0xf2));
+        retryPanel = button("重试", v -> {
+            show(retryPanel, false);
+            state.setText("正在连接面板…");
+            showPanel();
+        });
+        setup.addView(retryPanel);
+        hideSetupButtons();
+        setup.setBackgroundColor(SETUP_COLOR);
         root.addView(setup, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         // 内容让开状态栏、刘海（前置摄像头）和底部手势条：Android 15 起 App 默认铺满整个屏幕，面板顶栏会被挡住
-        this.root = root;
-        applyFrameColor(Color.WHITE);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets in = insets.getInsets(
                     android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
@@ -140,9 +161,14 @@ public class MainActivity extends Activity {
             return android.view.WindowInsets.CONSUMED;
         });
         setContentView(root);
+        // 等视图挂载后再访问系统栏。部分设备此时才会创建窗口的 DecorView。
+        root.post(() -> {
+            if (!isDestroyed() && !panelShown) applyFrameColor(SETUP_COLOR);
+        });
 
         Shizuku.addRequestPermissionResultListener(onGrant);
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
     }
@@ -171,7 +197,9 @@ public class MainActivity extends Activity {
     }
 
     private void setState(String s) {
-        ui.post(() -> state.setText(s));
+        ui.post(() -> {
+            if (canRefresh()) state.setText(s);
+        });
     }
 
     private void toggleEngine() {
@@ -200,12 +228,17 @@ public class MainActivity extends Activity {
         }
     };
 
+    // 等待用户重试时，轮询和之前已发出的异步请求都不能覆盖故障提示。
+    private boolean canRefresh() {
+        return !isDestroyed() && retryPanel.getVisibility() != View.VISIBLE;
+    }
+
     private void refresh() {
+        if (!canRefresh()) return;
         String abiError = Engine.abiError();
         if (abiError != null) {
             state.setText(abiError);
-            for (Button b : new Button[]{grant, toggle, reinstall, battery, getShizuku,
-                                        getShizukuGh, openShizuku, howto}) show(b, false);
+            hideSetupButtons();
             return;
         }
         new Thread(() -> {
@@ -213,6 +246,7 @@ public class MainActivity extends Activity {
             boolean running = Shell.running();
             boolean ready = Shell.ready();
             ui.post(() -> {
+                if (!canRefresh()) return;
                 if (alive) {
                     if (!panelShown) showPanel();
                     return;
@@ -241,6 +275,11 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void hideSetupButtons() {
+        for (Button b : new Button[]{grant, toggle, reinstall, battery, getShizuku,
+                                    getShizukuGh, openShizuku, howto, retryPanel}) show(b, false);
+    }
+
     private static void show(View v, boolean on) {
         v.setVisibility(on ? View.VISIBLE : View.GONE);
     }
@@ -256,28 +295,61 @@ public class MainActivity extends Activity {
 
     /** 四周（状态栏、刘海、手势条后面）的底色：跟面板顶栏一个颜色，面板切亮 / 暗时跟着变。 */
     private void applyFrameColor(int color) {
-        if (color == frameColor) return;
-        frameColor = color;
+        if (frameColor != null && color == frameColor) return;
+        WindowInsetsController controller = root.getWindowInsetsController();
+        if (controller == null) return;  // 尚未挂载，下次同步再试，不能提前缓存颜色
         root.setBackgroundColor(color);
         boolean light = Color.luminance(color) > 0.5f;
-        int flags = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-        getWindow().getInsetsController().setSystemBarsAppearance(light ? flags : 0, flags);
+        int flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        controller.setSystemBarsAppearance(light ? flags : 0, flags);
+        frameColor = color;
     }
 
     private void syncFrameColor() {
-        if (!panelShown) { applyFrameColor(Color.rgb(0xf6, 0xf5, 0xf2)); return; }
-        web.evaluateJavascript("getComputedStyle(document.querySelector('header')).backgroundColor", v -> {
+        if (!panelShown) { applyFrameColor(SETUP_COLOR); return; }
+        WebView current = web;
+        current.evaluateJavascript("getComputedStyle(document.querySelector('header')).backgroundColor", v -> {
+            if (!panelShown || current != web) return;
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("([0-9]+)[^0-9]+([0-9]+)[^0-9]+([0-9]+)").matcher(v == null ? "" : v);
             if (m.find()) applyFrameColor(Color.rgb(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))));
         });
     }
 
     private void showPanel() {
-        panelShown = true;
-        web.loadUrl(Engine.PANEL);
-        web.setVisibility(View.VISIBLE);
-        setup.setVisibility(View.GONE);
+        if (!canRefresh()) return;
+        try {
+            if (web == null) createPanel();
+            panelShown = true;
+            web.setVisibility(View.VISIBLE);
+            setup.setVisibility(View.GONE);
+            web.loadUrl(Engine.PANEL);
+        } catch (RuntimeException | LinkageError e) {
+            Log.e("AutoLabs", "Cannot initialize panel WebView", e);
+            panelFailed("面板加载失败，请检查或更新系统 WebView 后重试。");
+        }
+    }
+
+    private void panelFailed(String message) {
+        releasePanel();
+        setup.setVisibility(View.VISIBLE);
+        hideSetupButtons();
+        state.setText(message);
+        // 用户手动重试，避免轮询不停重建损坏的 WebView。
+        show(retryPanel, true);
+    }
+
+    private void releasePanel() {
+        panelShown = false;
+        WebView old = web;
+        web = null;
+        if (old == null) return;
+        root.removeView(old);
+        try {
+            old.destroy();
+        } catch (RuntimeException | LinkageError e) {
+            Log.w("AutoLabs", "Cannot release panel WebView", e);
+        }
     }
 
     private void showSetup() {
@@ -311,6 +383,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        ui.removeCallbacks(poll);
+        releasePanel();
         Shizuku.removeRequestPermissionResultListener(onGrant);
         super.onDestroy();
     }
