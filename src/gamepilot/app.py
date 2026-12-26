@@ -31,7 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import daily
-from . import deadlines
+from . import balances, deadlines
 from . import compat, envcheck
 from . import packs as packs_mod
 from . import probe as probe_mod
@@ -331,6 +331,8 @@ def state(game: str = ""):
         background = {"id": game_id, "name": engine.game_title, "busy": engine.running() or engine.probing}
         info = {**device, "game_running": None, "game_installed": None}
     snap = target.snapshot()
+    cards = game_deadlines(target)
+    wallet = balances.display(target.flow, pack, ROOT, cards)
     return {**snap, "shots": daily.public_shots(snap["shots"]), "fault": daily.public_fault(snap["fault"]), "game": target.game_title, "device": info, "now": time.time(),
             "games": GAMES, "game_id": pack,
             "background": background, "recoverable": list(target.legacy_text),
@@ -343,7 +345,7 @@ def state(game: str = ""):
             "virtual_display": bool(target.dev.virtual_display),
             "display_test": bool(target.dev.direct and target.dev.virtual_display),
             "shot_spec": [{"id": it["id"], "name": it["name"]} for it in getattr(target.tasks, "STATUS_SHOTS", [])],
-            "deadlines": game_deadlines(target),
+            "deadlines": cards, "balances": wallet,
             "device_word": "手机" if target.dev.direct else "平板",
             "paused": daily.load_paused(ROOT),
             "pack_updates": pack_mgr.updates(),
@@ -360,6 +362,9 @@ def day_overview(day: str = "", game: str = ""):
     target = _for_game(game)
     pack = target.pack_dir.name
     runs = run_store.runs(pack, target.game_name)
+    if target.flow.get("balances"):
+        # Switching to latest balances does not delete saved logs or reprocess their old screenshots.
+        runs = [dict(run, shots=[]) if run.get("shots") else run for run in runs]
     snap = target.snapshot()
     if snap["status"] == "running" and snap["started_at"]:     # the run in progress has no result.json yet
         runs.append({"dir": snap["run"], "label": snap["label"], "slot": snap["slot"], **{k: snap[k] for k in

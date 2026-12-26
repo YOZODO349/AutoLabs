@@ -93,6 +93,7 @@ class Engine:
     DIM = 0.75                 # a match darker than this is behind an overlay: do not tap
 
     def __init__(self, pack: str, device_config: str | Path = ROOT / "config" / "device.yaml"):
+        self.data_root = ROOT
         self.pack_dir = packs.pack_dir(pack)
         self.dev = Device.from_config(device_config)
         if self.dev.direct and self.dev.virtual_display and compat.profile(ROOT) == "eco":
@@ -118,6 +119,7 @@ class Engine:
         self._ocr = None
         self._ocr_eco = False
         self._shot_no = 0
+        self.attempted: set[str] = set()       # 本场已发出的一次性操作，段重试时不清空
         self._restarts = 0                     # 这一轮因为回不到主页强制重启过几次游戏（保底，见 _run_segment）
         self.popups_cleared = 0                # 关过几次全局弹窗（只增不减）
         self._in_popup = False                 # 正在关全局弹窗（tasks.clear_popup 里自己也要点，别再套一层）
@@ -200,6 +202,8 @@ class Engine:
         except (OSError, ValueError):
             return values
         # A saved blank may be deliberate. Only fill missing keys automatically.
+        if isinstance(saved, dict) and "status_shots" not in values:
+            saved.pop("status_shots", None)
         return {**values, **self.legacy_text, **saved} if isinstance(saved, dict) else values
 
     def option(self, key: str, fallback=None):
@@ -906,6 +910,18 @@ class Engine:
             ids.insert(0, boot)
         return ids
 
+    def mark_attempted(self, segment: str) -> None:
+        """Save the guard before tapping, including for a crash followed by an explicit resume."""
+        self.attempted.add(segment)
+        pending = self.pending()
+        if not pending:
+            return
+        for item in pending["segments"]:
+            if item["id"] == segment:
+                item["attempted"] = True
+                compat.save(self._pending_file, pending)
+                break
+
     def clear_pending(self) -> None:
         self._pending_file.unlink(missing_ok=True)
 
@@ -919,6 +935,8 @@ class Engine:
                 if s["status"] == "failed" and s["detail"]:
                     why += f"（{s['detail']}）"
                 left[s["id"]] = {"id": s["id"], "name": s["name"], "why": why}
+                if s["id"] in self.attempted:
+                    left[s["id"]]["attempted"] = True
         if left:
             # 领奖类的段（樱境：任务）排在没做完的段后面：续接把那些做完后会多出能领的，所以也留进续接再做一次
             first_left = min(segment_ids.index(i) for i in left)
@@ -946,7 +964,7 @@ class Engine:
                 "segments": sorted(merged.values(), key=lambda s: order.index(s["id"]))}
         self._pending_summary(data)
         self._pending_file.parent.mkdir(exist_ok=True)
-        self._pending_file.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        compat.save(self._pending_file, data)
 
     def turn_on_item(self, key: str, why: str = "") -> bool:
         """Tick an item of the 配置 column back on ("<category>/<item>") and let this run do its steps too
@@ -1035,6 +1053,9 @@ class Engine:
         boot = getattr(self.tasks, "BOOT", "boot")
         left_out = [s for s in segment_ids if s in dropped and s != boot]
         segment_ids = [s for s in segment_ids if s not in left_out]
+        # 续接和接管后的交还都继续原来的任务。下一场定时和新开的手动任务各自计次。
+        prior = (self.pending() or {}).get("segments", []) if label.startswith("续接") or label == "交还" else []
+        self.attempted = {x["id"] for x in prior if x.get("attempted") and x["id"] in segment_ids}
         with self.lock:
             # Switch the report id with its log and step state, never one poll earlier.
             self.run_dir, self.run_label, self.run_slot = run_dir, label, slot
@@ -1134,6 +1155,8 @@ class Engine:
                         break
             if shot_started:
                 self._finish_shots()
+            elif final == "done" and getattr(self.tasks, "finish_balances", None):
+                self.tasks.finish_balances(self)
         except Stopped:
             final = "stopped"
             self.log("已按要求停止", "warn")
@@ -1231,7 +1254,7 @@ class Engine:
     SHOT_PHASES = {"before": "完成前", "after": "完成后"}
 
     def _shot_items(self, segment_ids: list[str]) -> list[dict]:
-        if not self.option("status_shots"):
+        if not getattr(self.tasks, "STATUS_SHOTS", None) or not self.option("status_shots"):
             return []
         ids = set(segment_ids)
         return [it for it in getattr(self.tasks, "STATUS_SHOTS", []) if not it.get("segs") or ids & set(it["segs"])]

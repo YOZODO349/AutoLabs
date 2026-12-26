@@ -73,7 +73,10 @@ _cache: dict[str, tuple[tuple[int, int], dict]] = {}
 
 def load(pack: str, root: Path) -> dict:
     """What the game showed, per activity id. Read again only when the file changes (the panel asks every 0.7 s)."""
-    f = file_of(pack, root)
+    return read_cached(file_of(pack, root))
+
+
+def read_cached(f: Path) -> dict:
     try:
         st = f.stat()
     except OSError:

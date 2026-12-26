@@ -2,7 +2,7 @@
 
 用法：uv run python tools/make_pack_release.py <游戏包目录> <包 id> <owner/repo> [输出目录] [--min-app N]
   <包 id>     公开的目录名，如 cherry_tale
-  --min-app   这一版游戏包至少要哪个应用 versionCode（用了引擎新接口时写；不写＝都能用）
+  --min-app   这一版游戏包至少要哪个应用 versionCode（不能低于 flow.yaml 的 min_app）
 产出 <输出目录>/AutoLabs-pack-<id>-<版本>.zip、pack.json（应用先读它）和 release-notes-<id>-<版本>.md；每个游戏包用自己的输出目录
 （pack.json 的名字是固定的）。然后在游戏包仓库发布（tag＝v<版本>，别标 prerelease，zip 和 pack.json 都要传）：
   gh release create v<版本> <zip> pack.json --title "<名字> <版本>" --notes-file <md>
@@ -38,6 +38,7 @@ def main() -> int:
     if not packs.ID_RE.fullmatch(a.pack_id):
         raise SystemExit("包 id 只能是小写字母、数字、下划线")
     flow = yaml.safe_load((a.folder / "flow.yaml").read_text(encoding="utf-8"))
+    a.min_app = max(a.min_app, int(flow.get("min_app", 0)))
     log = daily.read_changelog(a.folder / "changelog.yaml")
     if not log:
         raise SystemExit("changelog.yaml 里没有版本")
