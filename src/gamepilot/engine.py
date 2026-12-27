@@ -120,6 +120,7 @@ class Engine:
         self._ocr_eco = False
         self._shot_no = 0
         self.attempted: set[str] = set()       # 本场已发出的一次性操作，段重试时不清空
+        self._only_items: dict[str, str] = {}  # 单项运行时，每段允许执行的任务行
         self._restarts = 0                     # 这一轮因为回不到主页强制重启过几次游戏（保底，见 _run_segment）
         self.popups_cleared = 0                # 关过几次全局弹窗（只增不减）
         self._in_popup = False                 # 正在关全局弹窗（tasks.clear_popup 里自己也要点，别再套一层）
@@ -228,7 +229,11 @@ class Engine:
             elif kind == "bool":
                 value = bool(value)
             elif kind == "choice":
-                if value not in [c[0] for c in spec[key].get("choices", [])]:
+                choices = [c[0] for c in spec[key].get("choices", [])]
+                # 旧配置码里的布尔开关迁为单选项时，面板用小写字符串表示原来的两档。
+                if isinstance(value, bool) and str(value).lower() in choices:
+                    value = str(value).lower()
+                if value not in choices:
                     continue
             elif kind == "plan":            # 有序清单（如樱境降临要扫的关卡），每项是一个小字典，游戏包自己解释
                 if not isinstance(value, list):
@@ -676,6 +681,13 @@ class Engine:
         result = self._reader().read(frame[y:y + h, x:x + w], enlarge=True)
         return " ".join(r[1] for r in result) if result else ""
 
+    def ocr_upright(self, roi: tuple[int, int, int, int], frame: np.ndarray | None = None) -> str:
+        """固定正向的数字栏，避免方向分类把 0/9 翻成 6/0、99999 翻成 66666。"""
+        frame = self.settled_frame() if frame is None else frame
+        x, y, w, h = roi
+        result = self._reader().read(frame[y:y + h, x:x + w], enlarge=True, upright=True)
+        return " ".join(r[1] for r in result) if result else ""
+
     def ocr_boxes(self, roi: tuple[int, int, int, int], frame: np.ndarray | None = None) -> list[tuple[str, int, int]]:
         """Each piece of text found in the area, with the screen position of its centre."""
         frame = self.settled_frame() if frame is None else frame
@@ -851,9 +863,8 @@ class Engine:
                 done = state.get("done", [])
         except (OSError, ValueError):
             pass
-        self._daily_file.parent.mkdir(exist_ok=True)
-        self._daily_file.write_text(json.dumps({"day": self._game_day(), "done": sorted({*done, key})}),
-                                    encoding="utf-8")
+        # 消耗操作依赖当日记录，先写临时文件再替换，防止中断时抹掉此前的标记。
+        compat.save(self._daily_file, {"day": self._game_day(), "done": sorted({*done, key})})
 
     # ---- per-day tallies (e.g. sweeps per stage), kept for the last 30 game days ----
     def _all_counts(self) -> dict:
@@ -888,8 +899,10 @@ class Engine:
         except (OSError, ValueError):
             return None
         known = {s["id"] for s in self.segments}
-        known -= daily.switches(self.flow, daily.load_items_off(self.pack_dir.name, ROOT))[0]   # 配置里后来不勾了的不再算没做完
-        data["segments"] = [s for s in data.get("segments", []) if s.get("id") in known]
+        off = daily.load_items_off(self.pack_dir.name, ROOT, self.flow)
+        known -= daily.switches(self.flow, off)[0]   # 配置里后来不勾了的不再算没做完
+        data["segments"] = [s for s in data.get("segments", [])
+                            if s.get("id") in known and s.get("only_item") not in off]
         if data["segments"] and all("origin" in s for s in data["segments"]):
             self._pending_summary(data)
         return data if data.get("day") == self._game_day() and data["segments"] else None
@@ -935,6 +948,8 @@ class Engine:
                 if s["status"] == "failed" and s["detail"]:
                     why += f"（{s['detail']}）"
                 left[s["id"]] = {"id": s["id"], "name": s["name"], "why": why}
+                if key := self._only_items.get(s["id"]):
+                    left[s["id"]]["only_item"] = key
                 if s["id"] in self.attempted:
                     left[s["id"]]["attempted"] = True
         if left:
@@ -970,11 +985,11 @@ class Engine:
         """Tick an item of the 配置 column back on ("<category>/<item>") and let this run do its steps too
         (樱境荣耀之巅 2026-12-11: un-ticked during the off-season, the new season went two days unplayed). True if it was off."""
         pack = self.pack_dir.name
-        off = daily.load_items_off(pack, ROOT)
+        off = daily.load_items_off(pack, ROOT, self.flow)
         if key not in off:
             return False
         daily.save_items_off(pack, ROOT, self.flow, [k for k in off if k != key])
-        _, skip = daily.switches(self.flow, daily.load_items_off(pack, ROOT))
+        _, skip = daily.switches(self.flow, daily.load_items_off(pack, ROOT, self.flow), self._only_items)
         with self.lock:
             for seg in self.segments:
                 if seg["status"] == "off":
@@ -1024,17 +1039,18 @@ class Engine:
         self.log(text)
 
     # ---- running ----------------------------------------------------
-    def start(self, segment_ids: list[str], *, managed_power: bool = False, label: str = "", slot: str = "") -> bool:
+    def start(self, segment_ids: list[str], *, managed_power: bool = False, label: str = "", slot: str = "",
+              only_item: str = "") -> bool:
         with self.lock:
-            return self._start_locked(segment_ids, managed_power, label, slot)
+            return self._start_locked(segment_ids, managed_power, label, slot, only_item)
 
-    def _start_locked(self, segment_ids, managed_power, label, slot):
+    def _start_locked(self, segment_ids, managed_power, label, slot, only_item):
         if (self._thread and self._thread.is_alive()) or self.probing:
             return False
         self._stop.clear()
         self._takeover = False
         self.handed_over = False
-        self._thread = threading.Thread(target=self._run, args=(segment_ids, managed_power, label, slot), daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(segment_ids, managed_power, label, slot, only_item), daemon=True)
         self._thread.start()
         return True
 
@@ -1044,17 +1060,23 @@ class Engine:
     def running(self) -> bool:
         return bool(self._thread and self._thread.is_alive())
 
-    def _run(self, segment_ids: list[str], managed_power: bool = False, label: str = "", slot: str = "") -> None:
+    def _run(self, segment_ids: list[str], managed_power: bool = False, label: str = "", slot: str = "",
+             only_item: str = "") -> None:
         run_dir = ROOT / "runs" / datetime.now().strftime("%Y%m%d_%H%M%S")
         (run_dir / "frames").mkdir(parents=True)
         self._shot_no = 0
         # 面板「配置」栏没勾的（2026-12-04）：整段都没勾的不跑，段里没勾的那几步跳过（tasks.py 用 e.wants() 守着）
-        dropped, skip = daily.switches(self.flow, daily.load_items_off(self.pack_dir.name, ROOT))
         boot = getattr(self.tasks, "BOOT", "boot")
+        prior = (self.pending() or {}).get("segments", []) if label.startswith("续接") or label == "交还" else []
+        # 单项运行只执行指定行，断线续接时按段保留范围，不改玩家原本的勾选。
+        self._only_items = {x["id"]: x["only_item"] for x in prior if x.get("only_item")}
+        if only_item:
+            self._only_items = {sid: only_item for sid in segment_ids if sid != boot}
+        off = daily.load_items_off(self.pack_dir.name, ROOT, self.flow)
+        dropped, skip = daily.switches(self.flow, off, self._only_items)
         left_out = [s for s in segment_ids if s in dropped and s != boot]
         segment_ids = [s for s in segment_ids if s not in left_out]
         # 续接和接管后的交还都继续原来的任务。下一场定时和新开的手动任务各自计次。
-        prior = (self.pending() or {}).get("segments", []) if label.startswith("续接") or label == "交还" else []
         self.attempted = {x["id"] for x in prior if x.get("attempted") and x["id"] in segment_ids}
         with self.lock:
             # Switch the report id with its log and step state, never one poll earlier.

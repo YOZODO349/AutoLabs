@@ -138,6 +138,7 @@ app.mount("/runs", _RunFiles(directory=ROOT / "runs"), name="runs")
 
 class StartRequest(BaseModel):
     segments: list[str]
+    only_item: str = ""
     managed_power: bool = False
     label: str = ""
     slot: str = ""
@@ -338,7 +339,7 @@ def state(game: str = ""):
             "background": background, "recoverable": list(target.legacy_text),
             "options_spec": target.options_spec, "options": target.options, "schedule": planned(target),
             "plan": target.schedule, "icons": target.flow.get("icons") or {},
-            "categories": target.flow.get("categories") or [], "items_off": daily.load_items_off(pack, ROOT),
+            "categories": target.flow.get("categories") or [], "items_off": daily.load_items_off(pack, ROOT, target.flow),
             "day_reset_hour": target.day_reset_hour, "game_day": target._game_day(),
             "power": power_mod.manager.light_status(), "mobile": MOBILE, "mode": daily.load_mode(pack, ROOT),
             "timed": timed_plan(target), "oneshot": daily.planned(pack, ROOT, target.flow, [daily.manual_slot(target.flow)])[0]["segments"], "preset_counts": sorted(daily.presets(target.flow)), "max_slots": daily.MAX_SLOTS,
@@ -627,10 +628,11 @@ def share_export(game: str = ""):
     target = _for_game(game)
     pack = target.pack_dir.name
     slots = [{"id": s["id"], "time": s["time"], "segments": s["segments"]} for s in timed_plan(target)]
+    off = daily.load_items_off(pack, ROOT, target.flow)
     return {"code": daily.share_pack({
         "v": 1, "pack": pack, "package": target.flow.get("package", ""),
         "mode": daily.load_mode(pack, ROOT), "slots": slots,
-        "items_off": daily.load_items_off(pack, ROOT),
+        "items_off": off, "opt_in": [k for k in daily.default_off(target.flow) if k not in off],
         "options": {k: target.options.get(k) for k in _shared_options(target)}})}
 
 
@@ -650,11 +652,11 @@ def share_import(req: ShareRequest, game: str = ""):
         daily.save_mode(pack, ROOT, data.get("mode") or "schedule")
     except ValueError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
-    off = [x for x in data.get("items_off") or [] if isinstance(x, str)]
+    off = daily.resolve_items_off(target.flow, data.get("items_off"), data.get("opt_in"))
     daily.save_items_off(pack, ROOT, target.flow, off)
     opts = data.get("options") if isinstance(data.get("options"), dict) else {}
     target.save_options({k: v for k, v in opts.items() if k in _shared_options(target) and v is not None})
-    return {**_plan_changed(target), "items_off": daily.load_items_off(pack, ROOT), "options": dict(target.options)}
+    return {**_plan_changed(target), "items_off": daily.load_items_off(pack, ROOT, target.flow), "options": dict(target.options)}
 
 
 APP_CHANGELOG = Path(__file__).with_name("changelog.yaml")
@@ -1149,7 +1151,8 @@ def start(req: StartRequest, game: str = ""):
     ids = [i for i in req.segments if i in known]
     if not ids:
         return JSONResponse({"ok": False, "error": "没有选中任何段落"}, status_code=400)
-    if not engine.start(ids, managed_power=req.managed_power, label=req.label or "手动", slot=req.slot):
+    if not engine.start(ids, managed_power=req.managed_power, label=req.label or "手动", slot=req.slot,
+                        only_item=req.only_item):
         return JSONResponse({"ok": False, "error": "已经在运行中"}, status_code=409)
     refresh_timer()
     return {"ok": True}

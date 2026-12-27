@@ -19,11 +19,11 @@ class Reader:
         with self._lock:
             self._cache.clear()
 
-    def read(self, image, *, enlarge=False, short_side=None):
+    def read(self, image, *, enlarge=False, short_side=None, upright=False):
         # Compare actual bytes, including every digit and colour. No perceptual matching.
         key = None
         if 0 < image.nbytes <= self.MAX_CROP:
-            key = (image.shape, image.dtype.str, enlarge, short_side, image.tobytes())
+            key = (image.shape, image.dtype.str, enlarge, short_side, upright, image.tobytes())
         with self._lock:
             if key is not None and key in self._cache:
                 self._cache.move_to_end(key)
@@ -35,7 +35,7 @@ class Reader:
             try:
                 if short_side is not None:
                     det.limit_side_len = short_side
-                result, _ = self.model(image)
+                result, _ = self.model(image, use_cls=False) if upright else self.model(image)
             finally:
                 det.limit_side_len = original
             # A failed read must be retried, even on a still screen.

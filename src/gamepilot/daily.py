@@ -51,26 +51,44 @@ def item_keys(flow: dict) -> list[str]:
     return [f"{c['id']}/{i['id']}" for c in flow.get("categories") or [] for i in c.get("items") or []]
 
 
-def load_items_off(pack: str, root: Path) -> list[str]:
-    """The items the player un-ticked in 配置 (only those are stored, so a new item in flow.yaml starts on)."""
+def default_off(flow: dict) -> list[str]:
+    """Only these rows need an explicit opt-in, including when upgrading an old configuration."""
+    return [f"{c['id']}/{i['id']}" for c in flow.get("categories") or []
+            for i in c.get("items") or [] if i.get("default_off")]
+
+
+def resolve_items_off(flow: dict, off, opt_in) -> list[str]:
+    """Old files and configuration codes only store unchecked rows. Absence is not consent."""
+    disabled = [x for x in off if isinstance(x, str)] if isinstance(off, list) else []
+    enabled = opt_in if isinstance(opt_in, list) else []
+    return disabled + [k for k in default_off(flow) if k not in enabled and k not in disabled]
+
+
+def load_items_off(pack: str, root: Path, flow: dict | None = None) -> list[str]:
+    """Read saved checkboxes, applying the current pack's defaults even on a first run."""
     try:
         data = json.loads(items_file(pack, root).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return []
-    off = data.get("off") if isinstance(data, dict) else None
-    return [x for x in off if isinstance(x, str)] if isinstance(off, list) else []
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return resolve_items_off(flow or {}, data.get("off"), data.get("opt_in"))
 
 
 def save_items_off(pack: str, root: Path, flow: dict, off: list[str]) -> list[str]:
     known = item_keys(flow)
-    keep = [k for k in known if k in set(off)]
+    disabled = set(off)
+    keep = [k for k in known if k in disabled]
+    saved = {"off": keep}
+    if defaults := default_off(flow):
+        saved["opt_in"] = [k for k in defaults if k not in disabled]
     f = items_file(pack, root)
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps({"off": keep}, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
+    f.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
     return keep
 
 
-def switches(flow: dict, off: list[str]) -> tuple[set[str], dict[str, set[str]]]:
+def switches(flow: dict, off: list[str], only: dict[str, str] | None = None) -> tuple[set[str], dict[str, set[str]]]:
     """What the ticks mean for the engine: (segments not to run at all, {segment: its steps to skip}).
 
     An item's `do:` names whole segments ("mail") or single steps ("guild.donate"). A step is skipped when
@@ -83,9 +101,10 @@ def switches(flow: dict, off: list[str]) -> tuple[set[str], dict[str, set[str]]]
     whole_on: dict[str, bool] = {}
     for c in flow.get("categories") or []:
         for i in c.get("items") or []:
-            on = f"{c['id']}/{i['id']}" not in off
+            key = f"{c['id']}/{i['id']}"
             for d in i.get("do") or []:
                 seg, _, step = str(d).partition(".")
+                on = key not in off and (not only or only.get(seg, key) == key)
                 seg_on[seg] = seg_on.get(seg, False) or on
                 if step:
                     step_on[(seg, step)] = step_on.get((seg, step), False) or on
@@ -109,7 +128,7 @@ def apply_items(schedule: list[dict], flow: dict, off: list[str]) -> list[dict]:
 
 def planned(pack: str, root: Path, flow: dict, schedule: list[dict]) -> list[dict]:
     """This game's logins with the 配置 ticks applied (what the scheduled runs will do)."""
-    return apply_items(schedule, flow, load_items_off(pack, root))
+    return apply_items(schedule, flow, load_items_off(pack, root, flow))
 
 
 def times_file(pack: str, root: Path) -> Path:

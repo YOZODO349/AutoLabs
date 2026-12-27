@@ -933,6 +933,8 @@ dialog.sheet:not([open]) { display: none; }
 .sheet-foot button { padding: 11px; border-radius: 12px; }
 .sheet-foot small { font-size: 12px; color: var(--muted); text-align: center; }
 .log-head h2 { margin-right: auto; }
+.opt-cards > div:has(> :last-child:nth-child(3)) { grid-template-columns: 1fr; }
+.opt-cards > div:has(> :last-child:nth-child(3)) button { min-height: 53px; padding: 12px 22px; font-size: 16px; }
 </style>
 <script>
 /* 旧 WebView（Chromium < 123，不少国产手机停在 100–122）不认 light-dark() 和 CSS 嵌套：颜色变量整条作废，页面一片白。
@@ -2283,6 +2285,8 @@ function itemUnsup(it) {      // 这一项要用到的段全都还没写（tasks
 function optCtl(id) {      // 小项的选项：plan＝选关卡片，int＝加减，bool＝勾，其余＝填字
   const o = lastSpec.find(x => x.id === id);
   if (!o) return "";
+  const specOf = k => lastSpec.find(x => x.id === k);
+  if (o.when && !Object.entries(o.when).every(([k, vals]) => vals.includes(String(lastOptions[k] ?? specOf(k)?.default ?? "").toLowerCase()))) return "";
   const v = lastOptions[o.id] ?? o.default;
   if (o.type === "plan") return arrCard();
   if (o.type === "int") {
@@ -2295,8 +2299,6 @@ function optCtl(id) {      // 小项的选项：plan＝选关卡片，int＝加�
   if (o.type === "bool") return `<label class="opt-line"><input type="checkbox" data-opt-bool="${esc(o.id)}" ${v ? "checked" : ""}><span>${esc(o.name)}${o.help ? `<small class="opt-explain">${esc(o.help)}</small>` : ""}</span></label>`;
   if (o.type === "choice") {      // 点图标选（樱境素材关卡类型，用户 2026-12-12：不让玩家填字）
     // when＝别的选项选了这些值才显示（元素试炼扫第几关）；groups＝分几排、各带小标题（角色素材 / 元素试炼）；labels＝没图标时圆钮里写的短字
-    const specOf = k => lastSpec.find(x => x.id === k);
-    if (o.when && !Object.entries(o.when).every(([k, vals]) => vals.includes(String(lastOptions[k] ?? specOf(k)?.default ?? "").toLowerCase()))) return "";
     const all = o.choices || [], cur = all.some(([id]) => id === v) ? v : String(v ?? "").toLowerCase();
     if (o.cards && !o.groups && all.length && all.every(([id]) => o.cards[id]?.name)) {
       return `<div class="opt-cards"><b>${esc(o.name)}</b>
@@ -2410,7 +2412,7 @@ function renderSheet() {
   const segs = itemSegs(i).filter(id => lastSegs.find(g => g.id === id)?.implemented !== false);
   const on = !itemsOff().has(sheetKey);
   $("sheet-title").textContent = i.name;
-  const can = !unsup && !running && reachable && segs.length;
+  const can = !unsup && !running && reachable && segs.length && (!c.single_item || on);
   // 每 0.7 秒轮询都会走到这里：内容没变就不重画，正在填字时也不重画（原来每次重画都把输入框换掉再抢回焦点，键盘收不起来）
   const sig = JSON.stringify([sheetKey, i, (i.opts || []).map(id => lastOptions[id]), unsup, on, can, running, reachable]);
   if (sig === sheetSig || (sheetSig && document.activeElement?.closest?.("#sheet-body input[type=text]"))) return;
@@ -2418,18 +2420,19 @@ function renderSheet() {
   $("sheet-autosave").hidden = !i.opts?.length;
   $("sheet-body").innerHTML = i.opts?.length ? `<div class="item-opts">${i.opts.map(optCtl).join("")}</div>` : "";
   $("sheet-foot").innerHTML = `<button type="button" class="primary" id="sheet-run" ${can ? "" : "disabled"}>只跑这一项</button>
-    <small>${unsup ? "不支持该任务" : !reachable ? `${esc(DEV)}未连接` : running ? "正在运行，停下来再跑" : on ? "同一段里勾着的其他项也会一起做" : "这一项现在没勾，只跑这一次"}</small>`;
+    <small>${unsup ? "不支持该任务" : !reachable ? `${esc(DEV)}未连接` : running ? "正在运行，停下来再跑" : c.single_item ? (on ? "仅运行这一项" : "这一项没有勾选") : on ? "同一段里勾着的其他项也会一起做" : "这一项现在没勾，只跑这一次"}</small>`;
 }
 $("sheet-close").onclick = () => $("item-sheet").close();
 $("item-sheet").addEventListener("click", e => { if (e.target === $("item-sheet")) $("item-sheet").close(); });
 $("sheet-foot").addEventListener("click", async e => {
   if (e.target.id !== "sheet-run") return;
-  const { i } = sheetItem() || {};
+  const { c, i } = sheetItem() || {};
+  const only_item = c?.single_item ? sheetKey : "";
   const segs = itemSegs(i || {}).filter(id => lastSegs.find(g => g.id === id)?.implemented !== false);
   if (!segs.length) return;
   $("item-sheet").close();
   opened.clear();
-  if (await post("/api/start", { segments: segs.includes("boot") ? segs : ["boot", ...segs], label: `单项 ${i.name}` })) { showView("home"); poll(); }
+  if (await post("/api/start", { segments: segs.includes("boot") ? segs : ["boot", ...segs], only_item, label: `单项 ${i.name}` })) { showView("home"); poll(); }
 });
 // ---- 底栏：开始 / 停止 + 快捷选项 ----
 function goPlan(st) {         // 「开始」＝马上把今天的按顺序做一遍（做过的会自己跳过）；用户 2026-12-12：任务页不分定时 / 手动
