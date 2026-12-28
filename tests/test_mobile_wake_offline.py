@@ -8,6 +8,16 @@ import pytest
 from gamepilot import daily, mobile
 
 
+def test_wake_keeps_the_version_of_the_running_process(monkeypatch):
+    versions = iter(["0.1.20+22@22-1", "0.1.21+23@23-2"])
+    monkeypatch.setattr(mobile.panel, "app_version", lambda: next(versions))
+    monkeypatch.setattr(mobile, "wake_plan", lambda: {"active": False, "due": False, "next_ms": 42})
+    old = mobile.wake_endpoint()
+    fresh = mobile.wake_endpoint()
+    assert old()["engine_version"] == "0.1.20+22@22-1"
+    assert fresh() == {"active": False, "due": False, "next_ms": 42, "engine_version": "0.1.21+23@23-2"}
+
+
 @pytest.fixture
 def clock(tmp_path, monkeypatch):
     monkeypatch.setattr(mobile, "ROOT", tmp_path)

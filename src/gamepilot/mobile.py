@@ -233,12 +233,22 @@ def keep_alive() -> None:
         log(f"[平板本机] 连不上平板自己的 adb：{e}")
 
 
+def wake_endpoint():
+    # 在启动时记录版本。覆盖安装时磁盘上的版本会先改变，不能把旧进程当成新引擎。
+    started_version = panel.app_version()
+
+    def status():
+        return {**wake_plan(), "engine_version": started_version}
+
+    return status
+
+
 def main() -> None:
     if panel.already_running():
         print("已经在运行（面板 http://127.0.0.1:47820）")
         return
     panel.MOBILE = True
-    panel.app.get("/api/mobile/wake")(lambda: wake_plan())
+    panel.app.get("/api/mobile/wake")(wake_endpoint())
     (ROOT / "runs").mkdir(exist_ok=True)
     log("[手机] 启动" if panel.engine.dev.direct else "[平板本机] 启动")
     keep_alive()

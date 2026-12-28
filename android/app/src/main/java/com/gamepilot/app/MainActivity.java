@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private void createPanel() {
         web = new WebView(this);
         WebSettings ws = web.getSettings();
+        ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
@@ -242,12 +243,14 @@ public class MainActivity extends Activity {
             return;
         }
         new Thread(() -> {
-            boolean alive = Engine.alive();
+            WakePlan plan = Engine.wakePlan();
+            // 已经在运行的旧任务仍可查看、停止；空闲时只打开本次安装启动的面板。
+            boolean usable = Engine.current(this, plan) || (plan != null && plan.active);
             boolean running = Shell.running();
             boolean ready = Shell.ready();
             ui.post(() -> {
                 if (!canRefresh()) return;
-                if (alive) {
+                if (usable) {
                     if (!panelShown) showPanel();
                     return;
                 }
@@ -259,8 +262,10 @@ public class MainActivity extends Activity {
                 show(openShizuku, installed && !running);
                 show(howto, installed && !running);
                 show(grant, running && !ready);
-                show(toggle, ready);
-                show(reinstall, ready);
+                boolean updating = EngineService.status.startsWith("正在更新引擎")
+                        || EngineService.status.startsWith("正在安装引擎");
+                show(toggle, ready && !updating);
+                show(reinstall, ready && !updating);
                 show(battery, ready);
                 toggle.setText("启动引擎");
                 toggle.setEnabled(!busy);

@@ -46,7 +46,8 @@ final class Engine {
             try (java.io.BufferedReader input = new java.io.BufferedReader(
                     new java.io.InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
                 JSONObject json = new JSONObject(input.readLine());
-                return new WakePlan(json.getBoolean("active"), json.getBoolean("due"), json.getLong("next_ms"));
+                return new WakePlan(json.getBoolean("active"), json.getBoolean("due"), json.getLong("next_ms"),
+                        json.optString("engine_version", ""));
             }
         } catch (Exception unavailable) {
             return null;
@@ -102,6 +103,13 @@ final class Engine {
         }
     }
 
+    static boolean current(Context ctx, WakePlan plan) {
+        if (plan == null) return false;
+        String stamp = appVersion(ctx);
+        return !"unknown".equals(stamp)
+                && plan.matches(BuildConfig.VERSION_NAME + "+" + BuildConfig.VERSION_CODE + "@" + stamp);
+    }
+
     static boolean installed(Context ctx) {
         Shell.Result r = Shell.run("cat " + DIR + "/usr/.version " + DIR + "/app/.version 2>/dev/null", 10);
         return r.out.equals(RUNTIME_VERSION + "\n" + appVersion(ctx));
@@ -112,16 +120,6 @@ final class Engine {
         String name = AppUpdater.currentVersionName(ctx).replace("\\", "\\\\").replace("\"", "\\\"");
         String abi = AppUpdater.primaryAbi().replace("\\", "\\\\").replace("\"", "\\\"");
         return "{\"version_code\":" + code + ",\"version_name\":\"" + name + "\",\"abi\":\"" + abi + "\"}";
-    }
-
-    static void ensureApkMeta(Context ctx) {
-        String meta = apkMetaJson(ctx);
-        String sh = "G=" + DIR + "\n"
-                + "[ -d $G/app ] || exit 0\n"
-                + "if [ \"$(cat $G/app/.apk_meta.json 2>/dev/null)\" != '" + meta + "' ]; then\n"
-                + "  printf '%s' '" + meta + "' > $G/app/.apk_meta.json.tmp && mv $G/app/.apk_meta.json.tmp $G/app/.apk_meta.json\n"
-                + "fi";
-        Shell.run(sh, 10);
     }
 
     /** 从 APK 里把运行环境和代码解到 /data/local/tmp/gamepilot；先解到临时目录验完再切换，防止中断变砖。 */
@@ -144,6 +142,8 @@ final class Engine {
                 + "module=$G/app/.staging/src/gamepilot\n"
                 + "[ -s \"$module/mobile.py\" ] && [ -s $G/app/.staging/config/device.yaml ] || exit 1\n"
                 + "[ -d $G/app/.staging/packs ] && [ -d $G/app/.staging/vendor ] || exit 1\n"
+                + "unzip -o -d $G/app/.staging \"$APK\" assets/gp.sh >/dev/null\n"
+                + "[ -s $G/app/.staging/assets/gp.sh ] || exit 1\n"
                 + "[ -f $G/gp.sh ] && sh $G/gp.sh stop >/dev/null 2>&1 || true\n"
                 + "if [ \"$(cat $G/usr/.version 2>/dev/null)\" != '" + RUNTIME_VERSION + "' ]; then\n"
                 + "  rm -rf $G/usr.new; mkdir -p $G/usr.new\n"
@@ -159,7 +159,7 @@ final class Engine {
                 + "  [ -e $G/app/.staging/$d ] && mv $G/app/.staging/$d $G/app/$d || true\n"
                 + "done\n"
                 + "if [ -d $G/app/.staging/config ]; then cp -f $G/app/.staging/config/* $G/app/config/ 2>/dev/null || true; fi\n"
-                + "unzip -p \"$APK\" assets/gp.sh > $G/gp.sh.tmp && mv $G/gp.sh.tmp $G/gp.sh\n"
+                + "mv $G/app/.staging/assets/gp.sh $G/gp.sh\n"
                 + "printf '%s' '" + meta + "' > $G/app/.apk_meta.json.tmp && mv $G/app/.apk_meta.json.tmp $G/app/.apk_meta.json\n"
                 + "echo '" + version + "' > $G/app/.version\n"
                 + "rm -rf $G/app/.prev $G/app/.staging\n"

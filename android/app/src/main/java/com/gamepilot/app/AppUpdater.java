@@ -338,10 +338,31 @@ final class AppUpdater {
         }, "apk-install").start();
     }
 
+    static boolean supportsShizuku(PackageInfo pkg) {
+        if (pkg == null || pkg.applicationInfo == null || pkg.applicationInfo.metaData == null
+                || !pkg.applicationInfo.metaData.getBoolean("moe.shizuku.client.V3_SUPPORT")
+                || pkg.requestedPermissions == null || pkg.providers == null) return false;
+        if (!java.util.Arrays.asList(pkg.requestedPermissions)
+                .contains("moe.shizuku.manager.permission.API_V23")) return false;
+        for (android.content.pm.ProviderInfo provider : pkg.providers) {
+            if ("rikka.shizuku.ShizukuProvider".equals(provider.name)
+                    && provider.exported && provider.enabled
+                    && (pkg.packageName + ".shizuku").equals(provider.authority)) return true;
+        }
+        return false;
+    }
+
     private void launchInstaller() {
         try {
-            if (!matchesEngine(ApkProvider.apkFile(activity))) {
+            File file = ApkProvider.apkFile(activity);
+            if (!matchesEngine(file)) {
                 setError("安装包架构不匹配，需要 " + primaryAbi() + " 版");
+                return;
+            }
+            int flags = PackageManager.GET_META_DATA | PackageManager.GET_PERMISSIONS | PackageManager.GET_PROVIDERS;
+            PackageInfo pkg = activity.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), flags);
+            if (!supportsShizuku(pkg) || !activity.getPackageName().equals(pkg.packageName)) {
+                setError("安装包缺少 AutoLabs 所需的 Shizuku 声明，请等待修正版");
                 return;
             }
         } catch (java.io.IOException invalid) {

@@ -1,6 +1,11 @@
 # 应用（引擎 + 面板 + App 外壳）的更新公告：更新后第一次打开面板时弹出（daily.read_changelog）。
 # 最新的一版写在最上面；出新版本前先在这里加一条，version 和 APK 的 versionName 一致。
 # 写给玩家看：只写改了什么，不写做法；游戏包的改动写在各自 packs/<游戏>/changelog.yaml 里，不写这里。
+- version: "0.1.21"
+  date: "2026-12-28"
+  fixed:
+    - 修复部分安卓设备更新后仍显示旧任务选项的问题。若提示授权，请在 Shizuku 中允许 AutoLabs，正在运行的任务结束后会自动更新。
+
 - version: "0.1.20"
   date: "2026-12-27"
   improved:

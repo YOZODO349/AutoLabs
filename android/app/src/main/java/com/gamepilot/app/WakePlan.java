@@ -4,11 +4,17 @@ package com.gamepilot.app;
 final class WakePlan {
     final boolean active, due;
     final long next;
+    final String engineVersion;
 
-    WakePlan(boolean active, boolean due, long next) {
+    WakePlan(boolean active, boolean due, long next, String engineVersion) {
         this.active = active;
         this.due = due;
         this.next = next;
+        this.engineVersion = engineVersion;
+    }
+
+    boolean matches(String expected) {
+        return !expected.isEmpty() && expected.equals(engineVersion);
     }
 
     long checkDelay() {

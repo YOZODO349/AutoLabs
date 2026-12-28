@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -10,12 +11,35 @@ import pytest
 from gamepilot import updater
 
 
-def test_x86_android_asset_selection(tmp_path):
+def mock_apk(apk, monkeypatch, code, version):
+    import make_version_json as mvj
+    with zipfile.ZipFile(apk, "w") as z:
+        z.writestr("assets/engine-abi.txt", "arm64-v8a")
+        for name in ("app.tar", "runtime.tar", "gp.sh"):
+            z.writestr("assets/" + name, "fixture")
+    tree = f'''  E: manifest (line=1)
+    A: android:versionCode(0x0101021b)=(type 0x10){code:#x}
+    A: android:versionName(0x0101021c)="{version}"
+    A: package="com.gamepilot.app"
+    E: uses-permission (line=2)
+      A: android:name(0x01010003)="moe.shizuku.manager.permission.API_V23"
+    E: application (line=3)
+      E: provider (line=4)
+        A: android:name(0x01010003)="rikka.shizuku.ShizukuProvider"
+        A: android:authorities(0x01010018)="com.gamepilot.app.shizuku"
+      E: meta-data (line=5)
+        A: android:name(0x01010003)="moe.shizuku.client.V3_SUPPORT"
+        A: android:value(0x01010024)=(type 0x12)0xffffffff'''
+    monkeypatch.setattr(mvj, "apk_manifest_tree", lambda _: tree)
+    return tree
+
+
+def test_x86_android_asset_selection(tmp_path, monkeypatch):
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import make_version_json as mvj
     arm, x86 = (tmp_path / f"AutoLabs-{a}.apk" for a in ("arm64-v8a", "x86_64"))
-    arm.write_bytes(b"phone")
+    mock_apk(arm, monkeypatch, 16, "0.1.14")
     x86.write_bytes(b"emulator")
     data = mvj.build_manifest(arm, 16, "0.1.14", "https://cdn.example.com/" + arm.name)
     with pytest.raises(ValueError, match="x86_64"):
@@ -197,17 +221,22 @@ def test_fallback_to_github_releases_when_manifest_fails(tmp_path):
     assert st["latest"]["sha256"] == sha
 
 
-def test_make_version_json_tool(tmp_path):
+def test_make_version_json_tool(tmp_path, monkeypatch):
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import make_version_json as mvj
 
     apk = tmp_path / "demo.apk"
-    apk.write_bytes(b"fake-apk-bytes")
+    tree = mock_apk(apk, monkeypatch, 2, "0.1.1")
+    for field in ("API_V23", "V3_SUPPORT", "0xffffffff", "ShizukuProvider"):
+        with pytest.raises(ValueError, match="Shizuku"):
+            mvj.check_android_manifest(tree.replace(field, "absent"), 2, "0.1.1")
+    with pytest.raises(ValueError, match="version"):
+        mvj.check_android_manifest(tree, 3, "0.1.1")
     data = mvj.build_manifest(apk, code=2, version="v0.1.1", url="https://example.com/demo.apk", notes="hi", released_at="2026-12-12")
     assert data["version_code"] == 2 and data["version_name"] == "0.1.1"
-    assert data["sha256"] == hashlib.sha256(b"fake-apk-bytes").hexdigest()
-    assert data["size"] == len(b"fake-apk-bytes")
+    assert data["sha256"] == hashlib.sha256(apk.read_bytes()).hexdigest()
+    assert data["size"] == apk.stat().st_size
     # 生成的清单能被 updater 直接解析
     parsed = updater.parse_manifest(data)
     assert parsed["download_url"] == "https://example.com/demo.apk" and parsed["sha256"] == data["sha256"]

@@ -14,6 +14,11 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
+import re
+import shutil
+import subprocess
+import zipfile
 from pathlib import Path
 
 
@@ -25,8 +30,55 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def apk_manifest_tree(apk: Path) -> str:
+    """Inspect the signed artifact, including builds made without the Gradle manifest merger."""
+    aapt = shutil.which("aapt")
+    if not aapt:
+        for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+            if not os.getenv(key):
+                continue
+            sdk = Path(os.environ[key]) / "build-tools"
+            tools = sorted(sdk.glob("*/aapt.exe" if os.name == "nt" else "*/aapt"))
+            if tools:
+                aapt = str(tools[-1])
+                break
+    if not aapt:
+        raise ValueError("Android SDK build-tools required: set ANDROID_HOME or add aapt to PATH")
+    return subprocess.check_output([aapt, "dump", "xmltree", str(apk), "AndroidManifest.xml"],
+                                   encoding="utf-8", errors="replace")
+
+
+def check_android_manifest(tree: str, code: int, version: str) -> None:
+    elements = re.split(r"(?m)^\s*E: ", tree)
+
+    def element(kind: str, name: str) -> str:
+        return next((s for s in elements if s.startswith(kind + " ")
+                     and f'="{name}"' in s and "android:name(" in s), "")
+
+    permission = element("uses-permission", "moe.shizuku.manager.permission.API_V23")
+    metadata = element("meta-data", "moe.shizuku.client.V3_SUPPORT")
+    provider = element("provider", "rikka.shizuku.ShizukuProvider")
+    if not (permission and re.search(r"android:value\([^)]*\)=\(type 0x12\)0xffffffff", metadata)
+            and '="com.gamepilot.app.shizuku"' in provider):
+        raise ValueError("APK missing required Shizuku permission, V3_SUPPORT or provider")
+    manifest = next((s for s in elements if s.startswith("manifest ")), "")
+    match = re.search(r"android:versionCode\([^)]*\)=\(type 0x10\)(0x[0-9a-fA-F]+)", manifest)
+    name = re.search(r'android:versionName\([^)]*\)="([^"]+)"', manifest)
+    if ('package="com.gamepilot.app"' not in manifest or not match or int(match[1], 16) != code
+            or not name or name[1] != version):
+        raise ValueError("APK package or version does not match the release manifest")
+
+
 def build_manifest(apk: Path, code: int, version: str, url: str, page: str = "", notes: str = "",
                    released_at: str = "") -> dict:
+    if re.search(r"x86(?:[_-]64)?", apk.name + " " + url, re.I):
+        raise ValueError("Only arm64-v8a Android packages are published")
+    with zipfile.ZipFile(apk) as package:
+        if package.read("assets/engine-abi.txt").strip() != b"arm64-v8a":
+            raise ValueError("Expected arm64-v8a engine")
+        if not {"assets/app.tar", "assets/runtime.tar", "assets/gp.sh"} <= set(package.namelist()):
+            raise ValueError("APK missing the engine or launcher")
+    check_android_manifest(apk_manifest_tree(apk), code, version.strip().lstrip("vV"))
     return {
         "version_code": code,
         "version_name": version.strip().lstrip("vV"),

@@ -29,6 +29,21 @@ import static org.junit.Assert.*;
 @Config(sdk = {30, 31, 32, 33, 34, 35}, qualifiers = "sw800dp-w800dp-h1280dp-port-night")
 @LooperMode(LooperMode.Mode.PAUSED)
 public class MainActivityTest {
+    @Test public void updateNeedsThePermissionAndShizukuMetadata() throws Exception {
+        android.content.Context ctx = RuntimeEnvironment.getApplication();
+        var info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(),
+                android.content.pm.PackageManager.GET_META_DATA
+                | android.content.pm.PackageManager.GET_PERMISSIONS
+                | android.content.pm.PackageManager.GET_PROVIDERS);
+        assertTrue(AppUpdater.supportsShizuku(info));
+        info.applicationInfo.metaData = new android.os.Bundle(info.applicationInfo.metaData);
+        info.applicationInfo.metaData.remove("moe.shizuku.client.V3_SUPPORT");
+        assertFalse(AppUpdater.supportsShizuku(info));
+        info.applicationInfo.metaData.putBoolean("moe.shizuku.client.V3_SUPPORT", true);
+        info.requestedPermissions = new String[0];
+        assertFalse(AppUpdater.supportsShizuku(info));
+    }
+
     @Test public void coldStartDoesNotNeedDecorOrWebView() {
         var activity = Robolectric.buildActivity(MainActivity.class);
         MainActivity app = activity.get();

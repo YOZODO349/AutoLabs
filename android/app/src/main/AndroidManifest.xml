@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 直接用 aapt2 打包时不会合并 Shizuku 的 AAR 清单，必须在主清单中也声明。 -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <!-- 准备页要知道 Shizuku 装没装（Android 11 起看别的 App 要先声明） -->
     <queries>
@@ -24,6 +26,8 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
 
         <activity android:name=".DisplayTestActivity"
             android:permission="android.permission.DUMP"

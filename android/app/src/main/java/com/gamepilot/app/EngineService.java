@@ -30,7 +30,6 @@ public class EngineService extends Service {
     private Handler work;
     private final Runnable tick = this::watch;
     private String last = "";
-    private boolean checkedVersion;
     private volatile boolean quit;
 
     static SharedPreferences prefs(Context c) {
@@ -117,13 +116,13 @@ public class EngineService extends Service {
 
     private void watch() {
         if (quit || !wanted(this)) return;
-        WakePlan plan = checkedVersion ? Engine.wakePlan() : null;
+        WakePlan plan = Engine.wakePlan();
         String text = "引擎运行中";
-        if (plan == null) {
+        if (!Engine.current(this, plan)) {
             text = ensure(this);
             plan = Engine.wakePlan();
-            checkedVersion = plan != null && Shell.ready() && Engine.installed(this);
         }
+        boolean current = Engine.current(this, plan);
         if (quit || !wanted(this)) return;
         boolean idle = plan != null && !plan.active && !plan.due;
         if (plan != null) {
@@ -132,7 +131,7 @@ public class EngineService extends Service {
                 if (!quit) wake.acquire(120_000L);
             }
             scheduleAlarm(this, plan.next);
-            if (plan.active) text = "任务运行中";
+            if (plan.active) text = current ? "任务运行中" : "任务结束后自动更新引擎";
         } else {
             // A failed health check is not a command to erase the last scheduled alarm.
             recoverAlarm(this);
@@ -144,7 +143,8 @@ public class EngineService extends Service {
             last = key;
         }
         if (!quit && !work.hasCallbacks(tick)) {
-            work.postDelayed(tick, plan != null && checkedVersion ? plan.checkDelay() : 60_000L);
+            long delay = plan != null && (current || !idle) ? plan.checkDelay() : 60_000L;
+            work.postDelayed(tick, delay);
         }
     }
 
@@ -157,12 +157,11 @@ public class EngineService extends Service {
         if (error != null) return error;
         if (Engine.alive()) {
             // App 更新过、手机上的引擎代码还是旧的：等引擎空闲（没在跑任务）时换上新代码再启动
-            if (!Shell.ready()) return "引擎运行中";
-            if (Engine.installed(c)) {
-                Engine.ensureApkMeta(c);
-                return "引擎运行中";
-            }
-            if (Engine.busy()) return "引擎运行中";
+            WakePlan plan = Engine.wakePlan();
+            if (Engine.current(c, plan)) return "引擎运行中";
+            if (Engine.busy()) return "任务结束后自动更新引擎";
+            if (!Shell.running()) return "请先启动 Shizuku，才能更新引擎";
+            if (!Shell.ready()) return "请打开 AutoLabs 授权 Shizuku，才能更新引擎";
             status = "正在更新引擎";
             Shell.Result r = Engine.install(c);
             if (!r.ok()) return "更新引擎失败：" + tail(r.out);
@@ -177,7 +176,8 @@ public class EngineService extends Service {
         }
         Shell.Result r = Engine.start();
         for (int i = 0; i < 30 && !Engine.alive(); i++) SystemClock.sleep(1000);
-        if (Engine.alive()) return "引擎运行中";
+        if (Engine.alive()) return Engine.current(c, Engine.wakePlan())
+                ? "引擎运行中" : "引擎版本尚未更新，正在等待重试";
         String why = Shell.run("tail -n 20 /data/local/tmp/gamepilot/app/runs/mobile.log | grep -v '引擎退出' | tail -n 1", 5).out;   // 引擎自己的报错比启动命令的输出有用
         return "引擎没起来：" + tail(why.isEmpty() ? r.out : why) + "\n（可在 GitHub Issues 反馈这句话）";
     }
