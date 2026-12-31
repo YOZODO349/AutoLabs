@@ -1,6 +1,11 @@
 # 应用（引擎 + 面板 + App 外壳）的更新公告：更新后第一次打开面板时弹出（daily.read_changelog）。
 # 最新的一版写在最上面；出新版本前先在这里加一条，version 和 APK 的 versionName 一致。
 # 写给玩家看：只写改了什么，不写做法；游戏包的改动写在各自 packs/<游戏>/changelog.yaml 里，不写这里。
+- version: "0.1.23"
+  date: "2026-12-31"
+  improved:
+    - 内置樱境物语游戏包 1.0.16 和欲神幻想游戏包 1.0.8
+
 - version: "0.1.22"
   date: "2026-12-30"
   improved:
