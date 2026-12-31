@@ -154,6 +154,15 @@ def catalog(flow: dict) -> list[dict]:
     return out
 
 
+def current_plan(spec: dict, plan):
+    """Keep remaining player selections in order. Only reset a fully retired plan."""
+    retired = (spec.get("catalog") or {}).get("retired")
+    if not retired or not isinstance(plan, list) or not plan:
+        return plan
+    kept = [item for item in plan if not isinstance(item, dict) or item.get("ev") not in retired]
+    return kept or [dict(item) for item in spec.get("default") or []]
+
+
 def groups(flow: dict) -> dict[str, dict]:
     """Catalog `groups:` — activities shown as one countdown on the panel (樱境 2026-12-11: the 12 anniversary ruins
     all end together, one row 「周年遗迹全家桶」 instead of twelve)."""
@@ -171,7 +180,9 @@ def listing(flow: dict, pack: str, root: Path, now: float | None = None) -> list
     """
     now = time.time() if now is None else now
     seen = load(pack, root)
-    out, known = [], set()
+    # Explicitly retired events must not reappear through the two-day history.
+    known = {key for opt in flow.get("options", []) for key in (opt.get("catalog") or {}).get("retired", [])}
+    out = []
     for c in catalog(flow):
         known.add(c["id"])
         got, plan = seen.get(c["id"]), parse_until(c["until"])

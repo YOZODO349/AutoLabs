@@ -18,6 +18,7 @@ import numpy as np
 import yaml
 
 from .. import unlock as unlock_mod
+from ..android_env import system_env
 
 CONNECT_SERVICE = "_adb-tls-connect._tcp"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # no console flashes when run windowless
@@ -58,7 +59,8 @@ def _adb(*args: str, serial: str | None = None, timeout: float = 20, binary: boo
         if cmd is None:
             return b"" if binary else ""
     try:
-        out = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
+        out = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NO_WINDOW,
+                             env=system_env() if serial == DIRECT else None)
     except subprocess.TimeoutExpired as e:
         raise DeviceError(f"adb timed out: {' '.join(cmd)}") from e
     if check and out.returncode != 0:

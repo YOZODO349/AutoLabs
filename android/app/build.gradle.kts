@@ -41,8 +41,8 @@ android {
         applicationId = "com.gamepilot.app"
         minSdk = 30            // 无线调试（Shizuku 不用电脑启动）要 Android 11
         targetSdk = 35
-        versionCode = 25
-        versionName = "0.1.23"
+        versionCode = 27
+        versionName = "0.1.24"
         ndk { abiFilters += engineAbi }
         buildConfigField("String", "ENGINE_ABI", "\"$engineAbi\"")
     }

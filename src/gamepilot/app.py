@@ -38,6 +38,7 @@ from . import probe as probe_mod
 from . import unlock as unlock_mod
 from . import power as power_mod
 from . import updater as updater_mod
+from .android_env import system_env
 from .engine import ROOT, Engine
 
 HOST, PORT = "127.0.0.1", 47820
@@ -943,7 +944,7 @@ def _getprop(key: str) -> str:
     if not MOBILE:
         return ""
     try:
-        return subprocess.run(["getprop", key], capture_output=True, text=True, timeout=3).stdout.strip()
+        return subprocess.run(["getprop", key], env=system_env(), capture_output=True, text=True, timeout=3).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
 

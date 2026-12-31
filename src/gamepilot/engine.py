@@ -205,7 +205,12 @@ class Engine:
         # A saved blank may be deliberate. Only fill missing keys automatically.
         if isinstance(saved, dict) and "status_shots" not in values:
             saved.pop("status_shots", None)
-        return {**values, **self.legacy_text, **saved} if isinstance(saved, dict) else values
+        options = {**values, **self.legacy_text, **saved} if isinstance(saved, dict) else values
+        for spec in self.options_spec:
+            if spec.get("type") == "plan":
+                key = spec["id"]
+                options[key] = deadlines.current_plan(spec, options[key])
+        return options
 
     def option(self, key: str, fallback=None):
         return self.options.get(key, fallback)
@@ -238,7 +243,7 @@ class Engine:
             elif kind == "plan":            # 有序清单（如樱境降临要扫的关卡），每项是一个小字典，游戏包自己解释
                 if not isinstance(value, list):
                     continue
-                value = [dict(v) for v in value if isinstance(v, dict)]
+                value = deadlines.current_plan(spec[key], [dict(v) for v in value if isinstance(v, dict)])
             else:
                 value = str(value)
             updated[key] = value

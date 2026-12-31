@@ -18,12 +18,17 @@ import sys
 import tempfile
 import time
 
+if __package__:
+    from .android_env import system_env
+else:  # Panel starts this file directly in a separate Python process.
+    from android_env import system_env
+
 ROOT = Path(__file__).resolve().parents[2]
 OFF, ON = bytes((10, 0)), bytes((10, 1))  # scrcpy 5 SET_DISPLAY_POWER
 
 
 def _shell(cmd):
-    return subprocess.run(["sh", "-c", cmd], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    return subprocess.run(["sh", "-c", cmd], env=system_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, timeout=3, check=True).stdout.decode(errors="replace")
 
 
@@ -65,7 +70,7 @@ class _Controller:
             "app_process", "/", "com.genymobile.scrcpy.Server", "5.0.1", "scid=" + sid,
             "tunnel_forward=true", "audio=false", "video=false", "control=true", "power_on=false",
             "cleanup=true", "clipboard_autosync=false", "send_device_meta=false", "send_dummy_byte=false",
-        ], env={**os.environ, "CLASSPATH": self.jar}, stdin=subprocess.DEVNULL,
+        ], env={**system_env(), "CLASSPATH": self.jar}, stdin=subprocess.DEVNULL,
            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + 4
         while self.proc.poll() is None and time.monotonic() < deadline:

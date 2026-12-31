@@ -18,6 +18,7 @@ import numpy as np
 
 import av
 
+from ..android_env import system_env
 from .adb import DIRECT, DeviceError, direct_cmd
 
 SERVER_VERSION = "5.0.1"
@@ -84,11 +85,14 @@ class ScreenStream:
         return socket.create_connection(("127.0.0.1", self.port), timeout=timeout)
 
     def start(self, timeout: float = 20) -> None:
+        env = system_env() if self.serial == DIRECT else None
         # a server left over from a crashed session would block the new one
         subprocess.run(self._adb("shell", "pkill -f com.genymobile.scrcpy.Server"), capture_output=True,
-                       creationflags=NO_WINDOW)
-        subprocess.run(self._adb("push", str(SERVER_LOCAL), SERVER_REMOTE), check=True, capture_output=True, creationflags=NO_WINDOW)
-        subprocess.run(self._adb("forward", f"tcp:{self.port}", "localabstract:scrcpy"), check=True, capture_output=True, creationflags=NO_WINDOW)
+                       creationflags=NO_WINDOW, env=env)
+        subprocess.run(self._adb("push", str(SERVER_LOCAL), SERVER_REMOTE), check=True,
+                       capture_output=True, creationflags=NO_WINDOW, env=env)
+        subprocess.run(self._adb("forward", f"tcp:{self.port}", "localabstract:scrcpy"), check=True,
+                       capture_output=True, creationflags=NO_WINDOW, env=env)
         # In direct mode the local sh must become the server. Otherwise stop()
         # can kill only the wrapper, leaving an idle virtual display alive.
         server = subprocess.Popen(self._adb(
@@ -100,7 +104,7 @@ class ScreenStream:
               else [f"max_size={max(self.w, self.h)}"]),
             f"video_bit_rate={self.bit_rate}", *([f"video_encoder={self.encoder}"] if self.encoder else []),
             f"max_fps={self.max_fps}"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            creationflags=NO_WINDOW)
+            creationflags=NO_WINDOW, env=env)
         self._procs.append(server)
         # One reader owns stdout (including stderr). Reading it again on exit lost
         # scrcpy's actual error whenever the display-id reader got there first.
@@ -256,4 +260,4 @@ class ScreenStream:
                 pass
         self._procs.clear()
         subprocess.run(self._adb("forward", "--remove", f"tcp:{self.port}"), capture_output=True,
-                       creationflags=NO_WINDOW)
+                       creationflags=NO_WINDOW, env=system_env() if self.serial == DIRECT else None)
