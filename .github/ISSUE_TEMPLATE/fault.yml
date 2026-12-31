@@ -1,18 +1,23 @@
 name: 运行故障
-description: 面板上出了红框（某一步没完成）时用这个。先在面板点「报告日志」，再点「去 GitHub 反馈」，下面大部分会自动填好。
+description: 手机或电脑运行报错时，请附上故障包。也可以加入 QQ 群 1063614733 反馈。
 title: "[故障] "
 labels: ["故障"]
 body:
   - type: markdown
     attributes:
       value: |
-        **最重要的一步：把故障包拖进最下面「故障包」一栏。** 文件在手机「下载/AutoLabs/」里，名字像 `AutoLabs-fault-20261213_111000.zip`，不用解压。
-        故障包里是这一轮的日志和出错前后的十几张游戏画面，Issue 是公开的；介意的话可以先解压删掉不想公开的图再压回去，但图越全越好修。
+        也可以在 QQ 搜索群号 **1063614733**，加入 AutoLabs 反馈群。任选一种方式反馈即可。
+
+        **提交 Issue 时，请把 ZIP 拖到下方的「故障包」一栏。**
+        - 手机版：在面板中打包日志，到手机「下载/AutoLabs/」里找故障包。
+        - 电脑版：点运行日志右上角的「导出故障包」，ZIP 会保存到电脑桌面。
+
+        Issue 公开可见。故障包可能包含日志和游戏截图，分享前请遮住 UID、昵称等个人信息，或移除相关截图后重新打包。
   - type: input
     id: version
     attributes:
       label: 版本
-      description: 自动填写（App 版本 · 游戏包指纹）
+      description: 请注明手机版或电脑版，保留自动填写的版本信息。
     validations:
       required: true
   - type: input
@@ -24,7 +29,7 @@ body:
   - type: input
     id: device
     attributes:
-      label: 手机型号 / 系统
+      label: 手机型号 / 系统，或模拟器名称 / 版本
   - type: input
     id: where
     attributes:
