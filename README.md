@@ -21,6 +21,10 @@ Powered by [OpenCV](https://opencv.org/) · [RapidOCR](https://github.com/RapidA
 
 [目前已收录的游戏](#目前已收录的游戏) | [实现方式](#实现方式) | [手机端安装与配置](#手机端安装与配置) | [使用手册](docs/MANUAL.md) | [常见问题](docs/FAQ.md) | [游戏包开发指南](docs/PACKS.md) | [Android 构建](android/README.md)
 
+**遇到问题？** 在 QQ 搜索群号 **1063614733** 加入 AutoLabs 反馈群，或[提交 GitHub Issue](https://github.com/YOZODO349/AutoLabs/issues/new/choose)。
+
+反馈时请说明 AutoLabs 版本、游戏、手机型号或模拟器版本，以及卡在哪一步。分享截图或故障包前，请先遮住 UID、昵称等个人信息。
+
 </div>
 
 ---
