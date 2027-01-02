@@ -9,7 +9,7 @@
 _Android 端本地手游日常自动化集成应用_
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![Android](https://img.shields.io/badge/Android-11%2B%20arm64%20%7C%20x86__64-3DDC84?logo=android&logoColor=white)](android/README.md)
+[![Android](https://img.shields.io/badge/Android-11%2B%20arm64-3DDC84?logo=android&logoColor=white)](android/README.md)
 [![OpenCV](https://img.shields.io/badge/OpenCV-Vision-5C3EE8?logo=opencv&logoColor=white)](https://opencv.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Panel-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-D96B27)](LICENSE)
@@ -17,7 +17,7 @@ _Android 端本地手游日常自动化集成应用_
 
 Powered by [OpenCV](https://opencv.org/) · [RapidOCR](https://github.com/RapidAI/RapidOCR) · [scrcpy](https://github.com/Genymobile/scrcpy) · [Shizuku](https://shizuku.rikka.app/) · [FastAPI](https://fastapi.tiangolo.com/)
 
-免 root · 无需连电脑 · 后台虚拟屏 · 独立游戏包扩展
+免 root · 无需连电脑 · 手机后台运行 · 模拟器前台运行 · 独立游戏包扩展
 
 [目前已收录的游戏](#目前已收录的游戏) | [实现方式](#实现方式) | [手机端安装与配置](#手机端安装与配置) | [使用手册](docs/MANUAL.md) | [常见问题](docs/FAQ.md) | [游戏包开发指南](docs/PACKS.md) | [Android 构建](android/README.md)
 
@@ -29,7 +29,13 @@ Powered by [OpenCV](https://opencv.org/) · [RapidOCR](https://github.com/RapidA
 
 ---
 
-跑在 Android 手机本地的手游日常自动化集成应用。应用本体作为通用底座，提供后台虚拟屏、图像识别与 OCR、防误触护栏及定时面板；具体游戏以独立「游戏包」形式接入，方便后续陆续收录更多游戏。
+AutoLabs 安卓版在 ARM64 手机或平板的后台虚拟屏执行日常任务。电脑用户请使用 [Windows 电脑版](https://github.com/YOZODO349/AutoLabs/releases/tag/pc-v0.16) 连接雷电或 MuMu。模拟器内的 x86_64 APK 已于 0.1.15 停止更新。
+
+### 任务完成后
+
+- 安卓 0.1.27 起，在「设置 › 运行」打开「任务完成后关闭游戏」。默认关闭。任务成功完成后只关闭本轮游戏，AutoLabs 继续等待定时任务。屏幕四周太亮时，可在「设置 › 外观」关闭「运行时边缘光效」。
+- Windows 0.16 测试版在「并发上限」下方选择「保持运行」「关闭游戏」或「关闭游戏并退出 AutoLabs」。最后一项需要关闭所有每日定时。全部实例成功后退出助手，保留模拟器。
+- 仅启动、手动停止或任务失败时，不会自动关闭本轮游戏。
 
 ## 使用说明与免责
 
@@ -58,7 +64,7 @@ AutoLabs 采用「应用本体 + 独立游戏包」结构，目前已收录以�
 ```
 Android App (WebView 面板 + 前台保活服务)
   └─ 通过 Shizuku 以 shell 权限启动 Python 引擎 (/data/local/tmp/gamepilot)
-       ├─ scrcpy-server 创建后台虚拟屏，将游戏启动在虚拟屏上（静音、不占主屏）
+       ├─ ARM64 手机用 scrcpy-server 创建后台虚拟屏（静音、不占主屏）
        ├─ 拉取画面 -> OpenCV 模板匹配 + RapidOCR 文字识别 -> 判断当前状态
        └─ 经过防误触落点核对 -> 调用 input tap / swipe 按游戏包流程执行操作
 ```
@@ -67,22 +73,22 @@ Android App (WebView 面板 + 前台保活服务)
 - **防误触护栏**：每次点击前按游戏包的 `SPEND_GUARD` 规则核对落点——落在购买入口禁区、落点按钮区域识别到购买/充值类字样，或确认弹窗正文涉及消耗钻石/货币时，拒绝发送点击、保存标红落点图 `spend_blocked.png` 与诊断包、立即终止本轮并推送通知，未完成部分保留续接。该护栏始终开启且无关闭开关，仅对玩家在面板中明确开启的消费步骤临时放行。
 - **自定义定时与配置码**：每个游戏在「定时」页独立控制「定时运行」开关（关闭即为手动模式），支持自定义每天 1–6 次运行时间与每轮执行的任务段，也可套用游戏包提供的次数预设；「设置」页支持导出 / 导入 `AL1-` 开头的配置码，快速同步整套排程、勾选与选项（标为私密的选项导出时自动剔除）。
 - **更新公告**：应用或游戏包更新后第一次打开，面板弹出这次更新的内容，应用与各游戏包分开列出（各自的 `changelog.yaml`），可在「设置 › 更新」重看。
-- **本地面板与隐私**：Web 面板仅监听本机 `127.0.0.1`，所有识图和逻辑都在手机本地完成，不上传数据，也不保存游戏账号密码。面板默认不显示游戏画面，只展示进度、资源及代币数值变化与日志；如需查看实时画面可在设置里手动开启（仅运行中本地预览，不落盘）。运行报错时在面板点「报告日志」即可一键打包诊断压缩包到 `Download/AutoLabs/`（含当轮日志与报错现场），再点「去 GitHub 反馈」会打开预填好版本、游戏、出错步骤和日志的 Issue，把压缩包拖进「故障包」一栏提交即可（Issue 公开，介意的话可先删掉包里不想公开的截图）。初次进入面板有使用帮助，随时可跳过，之后点顶栏 `?` 或「设置 › 帮助」重看。
+- **本地面板与隐私**：Web 面板仅监听本机 `127.0.0.1`，所有识图和逻辑都在设备本地完成，不上传数据，也不保存游戏账号密码。模拟器直接在主屏显示游戏。手机版可在设置里手动开启实时画面（仅运行中本地预览，不落盘）。运行报错时在面板点「报告日志」即可一键打包诊断压缩包到 `Download/AutoLabs/`（含当轮日志与报错现场），再点「去 GitHub 反馈」会打开预填好版本、游戏、出错步骤和日志的 Issue，把压缩包拖进「故障包」一栏提交即可（Issue 公开，介意的话可先删掉包里不想公开的截图）。初次进入面板有使用帮助，随时可跳过，之后点顶栏 `?` 或「设置 › 帮助」重看。
 
 ## 手机端安装与配置
 
-最低要求 Android 11 及以上。64 位 ARM 手机选 arm64-v8a，主架构为 x86_64 的安卓模拟器选 x86_64。雷电 14 已测试，建议分配至少 3 GB 内存。系统拒绝创建受信任后台屏幕时，增加内存无法解决权限问题，请先做亮屏自测。后台建屏和注入点击依赖开源工具 Shizuku，没装过的话需要先配置：
+安卓版适用于 Android 11 及以上的 64 位 ARM 手机或平板，需要 Shizuku。Windows 电脑版直接连接模拟器，模拟器内无需安装 AutoLabs 或 Shizuku。
 
 1. 安装 Shizuku，任选其一：
    - 官网：<https://shizuku.rikka.app/zh-hans/download/>
    - GitHub Releases：<https://github.com/RikkaApps/Shizuku/releases>（下载 `shizuku-*.apk`）
    - Google Play 搜索 Shizuku
 2. 启动 Shizuku：打开后选择通过无线调试启动，首次使用按[官方配对教程](https://shizuku.rikka.app/zh-hans/guide/setup/)完成配对。小米 / POCO 机型记得在开发者选项里开启 `USB 调试（安全设置）`。
-3. 到本仓库 [Releases](https://github.com/YOZODO349/AutoLabs/releases) 页面按系统首选架构下载 `AutoLabs-<版本>-arm64-v8a.apk` 或 `AutoLabs-<版本>-x86_64.apk` 并安装，建议核对发布页提供的 SHA-256 与签名证书指纹。测试版 APK 已内置 Rise of Eros 与 Cherry Tale 两个游戏包；也可按 [`android/README.md`](android/README.md) 自行构建。
+3. 到本仓库 [Releases](https://github.com/YOZODO349/AutoLabs/releases) 页面下载 `AutoLabs-<版本>-arm64-v8a.apk` 并安装，建议核对发布页提供的 SHA-256 与签名证书指纹。APK 已内置 Rise of Eros 与 Cherry Tale 两个游戏包；也可按 [`android/README.md`](android/README.md) 自行构建。
 4. 打开 AutoLabs，按引导页完成 Shizuku 授权（建议选始终允许），App 会自动解压引擎运行环境，约一分钟后进入面板。
 5. 切到「定时」页运行环境检查，按提示一键补齐电池优化白名单、精确闹钟、通知权限等项目。
-6. 确认手机已装好目标游戏并手动登录过账号。未安装目标游戏时，面板顶栏会提示「未装游戏」，启动任务也会直接中止。
-7. 放入游戏包后，建议先到「设置 › 运行 › 连接诊断」跑一遍只读检测（依次核对设备连接、游戏安装、后台虚拟屏抓帧与中文 OCR，全程不点击游戏）。
+6. 确认设备已装好目标游戏并手动登录过账号。未安装目标游戏时，面板顶栏会提示「未装游戏」，启动任务也会直接中止。
+7. 放入游戏包后，建议先到「设置 › 运行 › 连接诊断」跑一遍只读检测（依次核对设备连接、游戏安装、游戏画面采集与中文 OCR，全程不点击游戏）。
 8. 诊断通过后，在「任务」页勾选项目、点行尾 `›` 调整参数（关闭自动保存），先手动点「开始」试跑一轮观察效果；确认无误后再到「定时」页开启「定时运行」并按需调整每日次数、时间与每轮任务段。
 
 ## 已知限制
@@ -91,7 +97,7 @@ Android App (WebView 面板 + 前台保活服务)
 - **锁屏时 USB 重置**：部分机型设置锁屏密码后，若系统仍保留「解锁后 USB 用 MTP」，上锁会触发 USB 配置重置并重启 `adbd`，导致 Shizuku 与引擎一起退出；可在定时页的环境检查里检测并一键关闭该项。
 - **Shizuku 掉线**：手机重启或插拔 USB 数据线后 Shizuku 服务可能退出（小米机型插拔 USB 会重启 `adbd`），需要回 Shizuku 手动重新启动，之后 App 会在 30 秒内自动拉起引擎。
 - **功耗与发热**：长期挂定时建议插电使用，连续跑图和 OCR 时机身会明显发热。
-- **虚拟屏与接管**：后台虚拟屏分辨率固定为 1920×1200。想自己接手操作时，可在任务页「快捷选项」点「接管」把游戏原样移回主屏，点「交还」再移回后台虚拟屏（接管后若系统提示重启应用以适配分辨率，忽略即可，点重启会导致重新登录）。
+- **手机版虚拟屏与接管**：后台虚拟屏分辨率固定为 1920×1200。想自己接手操作时，可在任务页「快捷选项」点「接管」把游戏原样移回主屏，点「交还」再移回后台虚拟屏（接管后若系统提示重启应用以适配分辨率，忽略即可，点重启会导致重新登录）。
 
 ## 游戏包
 
