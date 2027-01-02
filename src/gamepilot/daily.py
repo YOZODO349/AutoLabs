@@ -223,6 +223,20 @@ def save_paused(root: Path, paused: bool, now: float | None = None) -> dict | No
     return data
 
 
+def close_game_enabled(root: Path) -> bool:
+    """手机两款游戏共用。定时运行没有打开面板时也读同一个开关。"""
+    return (root / "config" / "close_game.flag").is_file()
+
+
+def set_close_game(root: Path, enabled: bool) -> None:
+    flag = root / "config" / "close_game.flag"
+    if enabled:
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        flag.touch()
+    else:
+        flag.unlink(missing_ok=True)
+
+
 # ---- 历史记录留多久（用户 2026-12-07：记录越积越多，要能选最多留几天，也能手动删）----
 # 一轮的记录＝runs/<开跑时刻>/ 整个目录（run.log、每步首尾截图 frames/、故障包、前后对比 status/、result.json）。
 # 两个游戏共用一个 runs/，所以天数是一个总的设置，存 config/keep.json；0＝一直留着。

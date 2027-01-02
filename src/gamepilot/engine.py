@@ -114,6 +114,8 @@ class Engine:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._takeover = False                 # 接管：这一轮收尾时把游戏搬到手机屏幕上，而不是关掉
+        self.close_game_after_run = False
+        self.game_closed = False
         self.probing = False                   # 正在做连接诊断（probe.py）：这时候不开跑，免得两边抢同一块后台屏幕
         self.handed_over = False               # 接管过、游戏还在手机屏幕上：面板显示「交还」
         self._ocr = None
@@ -366,9 +368,34 @@ class Engine:
             return False, "已经在运行中"
         return True, "正在把游戏搬回后台屏幕" + ("，接着做没做完的" if len(ids) > 1 else "")
 
+    def _close_finished_game(self) -> bool:
+        """Only stop the game on our own display, before releasing the stream or locking the phone."""
+        with self.dev_lock:
+            pkg = self.tasks.PACKAGE
+            if (pkg != self.flow.get("package") or not re.fullmatch(r"\w+(?:\.\w+)+", pkg)
+                    or pkg.startswith("com.android.") or pkg in {"com.gamepilot.app", "moe.shizuku.privileged.api"}):
+                self.log("无法确认目标游戏，未关闭应用", "warn")
+                return False
+            try:
+                if (self.dev.virtual_display and self.dev.display is None) or self.dev.foreground_package() != pkg:
+                    self.log("无法确认游戏仍在任务屏幕上，未关闭游戏", "warn")
+                    return False
+                if self._takeover or self._stop.is_set():
+                    return False
+                self.dev.stop_app(pkg)
+                for attempt in range(4):
+                    if attempt:
+                        time.sleep(.2)
+                    if not self.dev.is_running(pkg):
+                        self.log("任务完成，已关闭游戏")
+                        return True
+                self.log("关闭后游戏进程仍在运行", "warn")
+            except (DeviceError, RuntimeError, OSError) as exc:
+                self.log(f"无法确认游戏已关闭：{exc}", "warn")
+            return False
+
     def sleep_tablet(self) -> None:
-        """After a run: stop the video stream and turn the tablet screen off to save its battery.
-        The game keeps running; the next run's ensure_device() wakes the screen again."""
+        """Stop the stream. Only turn the screen off when running on the tablet's own screen."""
         with self.dev_lock:
             self.release_device()
             if self.dev.virtual_display:    # 虚拟屏：平板自己的屏幕可能有人在用，不去关它
@@ -379,7 +406,7 @@ class Engine:
                 self.log(f"平板息屏没成功：{e}", "warn")
                 return
             self.tablet_asleep = True
-        self.log("已让平板息屏省电（游戏还开着，下次运行会自动亮屏）")
+        self.log("已让平板息屏省电（下次运行会自动亮屏）")
 
     def frame(self) -> np.ndarray:
         self.ensure_device()
@@ -1071,6 +1098,8 @@ class Engine:
         (run_dir / "frames").mkdir(parents=True)
         self._shot_no = 0
         # 面板「配置」栏没勾的（2026-12-04）：整段都没勾的不跑，段里没勾的那几步跳过（tasks.py 用 e.wants() 守着）
+        self.game_closed = False
+        close_requested = False
         boot = getattr(self.tasks, "BOOT", "boot")
         prior = (self.pending() or {}).get("segments", []) if label.startswith("续接") or label == "交还" else []
         # 单项运行只执行指定行，断线续接时按段保留范围，不改玩家原本的勾选。
@@ -1184,6 +1213,11 @@ class Engine:
                 self._finish_shots()
             elif final == "done" and getattr(self.tasks, "finish_balances", None):
                 self.tasks.finish_balances(self)
+            if (final == "done" and any(sid != boot for sid in order)
+                    and not self._stop.is_set() and not self._takeover
+                    and (self.close_game_after_run or (self.dev.direct and daily.close_game_enabled(self.data_root)))):
+                close_requested = True
+                self.game_closed = self._close_finished_game()
         except Stopped:
             final = "stopped"
             self.log("已按要求停止", "warn")
@@ -1247,6 +1281,8 @@ class Engine:
         with self.lock:
             self.status, self.finished_at = final, time.time()
             self.message = {"done": "全部完成", "incomplete": "有未完成的部分", "stopped": "已停止"}[final]
+            if final == "done" and close_requested and not self.game_closed:
+                self.message = "任务完成，未能确认游戏已关闭"
             if self.maintenance and final == "incomplete":
                 self.message = "游戏在停服维护，这一轮没做完"
             for seg in self.segments:

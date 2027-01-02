@@ -1219,6 +1219,8 @@ dialog.sheet:not([open]) { display: none; }
             <span class="seg" id="pv-fps" role="group" aria-label="每秒几帧"><button type="button" data-v="1">1 帧/秒</button><button type="button" data-v="2">2 帧/秒</button><button type="button" data-v="5">5 帧/秒</button></span></div>
         </section>
         <section class="group" aria-labelledby="sg-run" id="sg-run-box"><h3 id="sg-run">运行</h3>
+          <label class="srow" id="close-game-row" hidden><span class="t">任务完成后关闭游戏</span>
+            <input type="checkbox" class="switch" id="close-game"></label>
           <button type="button" class="srow" id="opt-open"><span class="t">运行选项</span></button>
           <button type="button" class="srow" id="pwr-open"><span class="t">静音值守</span></button>
           <button type="button" class="srow" id="display-open" hidden><span class="t">后台屏幕与兼容性</span></button>
@@ -1513,7 +1515,9 @@ function render(st) {
   const reachable = d.connected || d.asleep;   // asleep = we turned the screen off after a run; starting wakes it
   renderHdrState(st, reachable);
   $("opt-open").hidden = !freeOpts().length;
-  $("sg-run-box").hidden = $("opt-open").hidden && $("pwr-open").hidden && $("display-open").hidden;
+  $("close-game-row").hidden = !st.mobile || typeof st.close_game !== "boolean";
+  if (!$("close-game").disabled) $("close-game").checked = !!st.close_game;
+  $("sg-run-box").hidden = $("close-game-row").hidden && $("opt-open").hidden && $("pwr-open").hidden && $("display-open").hidden;
   renderActbar(st, reachable);
   renderPause(st);
   renderVer(st);
@@ -2730,6 +2734,14 @@ function renderVer(st) {
   if ($("set-ver").textContent !== v) $("set-ver").textContent = v;
 }
 try { $("runglow").hidden = localStorage.getItem("gp-runglow") === "0"; } catch {}
+$("close-game").onchange = async e => {
+  const box = e.target, enabled = box.checked;
+  box.disabled = true;
+  const result = await post("/api/close-game", { enabled });
+  box.checked = result?.enabled ?? !enabled;
+  box.disabled = false;
+  poll();
+};
 $("runglow-on").onchange = e => {
   const on = e.target.checked;
   $("runglow").hidden = !on;

@@ -350,6 +350,7 @@ def state(game: str = ""):
             "deadlines": cards, "balances": wallet,
             "device_word": "手机" if target.dev.direct else "平板",
             "paused": daily.load_paused(ROOT),
+            "close_game": MOBILE and daily.close_game_enabled(ROOT),
             "pack_updates": pack_mgr.updates(),
             "panel_rev": _panel_rev(),
             "app_version": app_version()}
@@ -874,6 +875,22 @@ def display_action(req: DisplayRequest):
             eng.probing = False
     finally:
         _probe_lock.release()
+
+
+class CloseGameRequest(BaseModel):
+    enabled: bool
+
+
+@app.post("/api/close-game")
+@_serialized
+def set_close_game(req: CloseGameRequest):
+    if not MOBILE:
+        raise HTTPException(400, "请在手机端更改此设置")
+    try:
+        daily.set_close_game(ROOT, req.enabled)
+    except OSError:
+        return JSONResponse({"ok": False, "error": "无法保存关闭游戏的设置"}, status_code=500)
+    return {"ok": True, "enabled": daily.close_game_enabled(ROOT)}
 
 
 class PauseRequest(BaseModel):

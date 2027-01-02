@@ -22,6 +22,35 @@ def test_example_pack_loads_and_every_segment_is_implemented(eng):
     assert eng.option("greeting") == "你好"
 
 
+@pytest.mark.parametrize("case", ["default", "close", "boot", "cancel", "settings", "other_app"])
+def test_game_closing_only_follows_real_completed_work(tmp_path, monkeypatch, case):
+    from gamepilot import engine as core
+
+    monkeypatch.setattr(core, "ROOT", tmp_path)
+    monkeypatch.setattr(core.packs, "pack_dir", lambda *_: ROOT / "packs" / "example")
+    e = Engine("example")
+    assert not daily.close_game_enabled(tmp_path)
+    daily.set_close_game(tmp_path, case != "default")
+    closed = []
+    pkg = "com.android.settings" if case == "settings" else "org.example.game"
+    e.flow["package"] = e.tasks.PACKAGE = pkg
+    e.dev.direct, e.dev.virtual_display = True, {"enabled": True}
+    e.dev.unlock_for_input = False
+    e.dev.shell = lambda *_a, **_k: pytest.fail("unexpected device command")
+    e.dev.mute_app = lambda *_: None
+    e.dev.foreground_package = lambda: "org.example.other" if case == "other_app" else pkg
+    e.dev.is_installed = lambda _: True
+    e.dev.is_running = lambda _: False
+    e.dev.stop_app = closed.append
+    e.ensure_device = lambda: setattr(e.dev, "display", 3)
+    e.tasks.HANDLERS = {"boot": lambda _: None, "look": lambda x: x.stop() if case == "cancel" else None}
+    e._run(["boot"] if case == "boot" else ["boot", "look"], managed_power=True)
+    assert e.status == "done"
+    assert closed == ([pkg] if case == "close" else [])
+    daily.set_close_game(tmp_path, False)
+    assert not daily.close_game_enabled(tmp_path)
+
+
 def test_a_fresh_install_does_not_run_anything_by_itself(eng):
     assert eng.schedule == []           # the example pack has no scheduled logins
 
