@@ -13,11 +13,7 @@ import android.webkit.JavascriptInterface;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.security.MessageDigest;
 import java.util.Locale;
 
 /**
@@ -34,7 +30,10 @@ final class AppUpdater {
     private long total = -1;
     private long speed = 0;
     private String error = "";
-    private volatile boolean cancelled = false;
+    // All Activity instances use the same cache and installer URI.
+    private static final Object FILE_LOCK = new Object();
+    private ApkDownload transfer;
+    private boolean cancelled;
     private Thread worker = null;
 
     AppUpdater(Activity activity) {
@@ -42,10 +41,7 @@ final class AppUpdater {
     }
 
     static boolean allowedUrl(String raw) {
-        if (raw == null) return false;
-        String s = raw.trim();
-        if (s.startsWith("https://")) return s.length() > 8;
-        return s.startsWith("http://127.0.0.1:") || s.startsWith("http://localhost:");
+        return ApkDownload.allowedUrl(raw);
     }
 
     static long currentVersionCode(Context ctx) {
@@ -165,7 +161,7 @@ final class AppUpdater {
             return;
         }
         synchronized (lock) {
-            if ("downloading".equals(state) || "verifying".equals(state)) return;
+            if (worker != null) return;
             state = "downloading";
             version = targetVersion != null ? targetVersion.trim() : "";
             downloaded = 0;
@@ -173,144 +169,107 @@ final class AppUpdater {
             speed = 0;
             error = "";
             cancelled = false;
+            final String sha = cleanSha;
+            transfer = new ApkDownload("AutoLabs/" + currentVersionName(activity), new Progress(), 1000);
+            worker = new Thread(() -> runDownload(url.trim(), sha), "apk-download");
+            worker.start();
         }
-        final String sha = cleanSha;
-        Thread t = new Thread(() -> runDownload(url.trim(), sha), "apk-download");
-        synchronized (lock) { worker = t; }
-        t.start();
     }
 
-    private void runDownload(String startUrl, String expectedSha) {
-        File dir = new File(activity.getCacheDir(), "update");
-        if (!dir.exists()) dir.mkdirs();
-        File part = new File(dir, "update.apk.part");
-        File dest = ApkProvider.apkFile(activity);
-        if (part.exists()) part.delete();
+    private final class Progress implements ApkDownload.Listener {
+        private long since, base;
 
-        HttpURLConnection conn = null;
-        try {
-            String curUrl = startUrl;
-            int code = -1;
-            for (int hop = 0; hop < 6; hop++) {
-                if (!allowedUrl(curUrl)) throw new SecurityException("跳转到了非 HTTPS 地址");
-                conn = (HttpURLConnection) new URL(curUrl).openConnection();
-                conn.setInstanceFollowRedirects(false);
-                conn.setConnectTimeout(10_000);
-                conn.setReadTimeout(20_000);
-                conn.setRequestProperty("User-Agent", "AutoLabs/" + currentVersionName(activity));
-                code = conn.getResponseCode();
-                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    String loc = conn.getHeaderField("Location");
-                    conn.disconnect();
-                    if (loc == null || loc.isEmpty()) throw new IllegalStateException("重定向地址为空");
-                    curUrl = new URL(new URL(curUrl), loc).toString();
-                    continue;
-                }
-                break;
-            }
-            if (code != 200) throw new IllegalStateException("服务器返回 HTTP " + code);
-
-            long len = conn.getContentLengthLong();
-            synchronized (lock) { total = len; }
-
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] buf = new byte[32 * 1024];
-            long got = 0;
-            long winStart = System.currentTimeMillis();
-            long winBytes = 0;
-
-            try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
-                int n;
-                while ((n = in.read(buf)) >= 0) {
-                    if (cancelled) {
-                        out.close();
-                        part.delete();
-                        resetIdle();
-                        return;
-                    }
-                    out.write(buf, 0, n);
-                    md.update(buf, 0, n);
-                    got += n;
-                    winBytes += n;
-                    long now = System.currentTimeMillis();
-                    long dt = now - winStart;
-                    if (dt >= 500) {
-                        long spd = (winBytes * 1000L) / dt;
-                        synchronized (lock) {
-                            downloaded = got;
-                            speed = spd;
-                        }
-                        if (dt >= 2500) {
-                            winStart = now;
-                            winBytes = 0;
-                        }
-                    } else {
-                        synchronized (lock) { downloaded = got; }
-                    }
-                }
-                out.getFD().sync();
-            }
-
+        @Override public void progress(long bytes, long size) {
+            long now = android.os.SystemClock.elapsedRealtime();
             synchronized (lock) {
-                downloaded = got;
+                downloaded = bytes;
+                total = size;
+                error = "";
+                if (since == 0 || bytes < base) {
+                    since = now;
+                    base = bytes;
+                    speed = 0;
+                } else if (now - since >= 500) {
+                    speed = (bytes - base) * 1000L / (now - since);
+                    if (now - since >= 2500) {
+                        since = now;
+                        base = bytes;
+                    }
+                }
+            }
+        }
+
+        @Override public void retry(int attempt, long bytes, java.io.IOException cause) {
+            android.util.Log.w("AppUpdater", "Retry " + attempt + " at " + bytes + " bytes: "
+                    + cause.getClass().getSimpleName());
+            synchronized (lock) {
+                since = 0;
+                downloaded = bytes;
+                speed = 0;
+                error = "下载中断，正在重试（" + attempt + "/" + ApkDownload.RETRIES + "）";
+            }
+        }
+
+        @Override public void verifying() {
+            synchronized (lock) {
                 speed = 0;
                 state = "verifying";
             }
+        }
+    }
 
-            if (len > 0 && got != len) {
-                part.delete();
-                setError("安装包下载不完整，请重试或改用浏览器下载");
-                return;
-            }
-            if (!expectedSha.isEmpty()) {
-                String actual = toHex(md.digest());
-                if (!actual.equals(expectedSha)) {
+    private void runDownload(String startUrl, String expectedSha) {
+        File dest = ApkProvider.apkFile(activity);
+        synchronized (FILE_LOCK) {
+            try {
+                File part = transfer.fetch(startUrl, expectedSha, dest.getParentFile());
+                if (!matchesEngine(part)) {
                     part.delete();
-                    setError("安装包校验失败（SHA-256 不一致），请重试或改用浏览器下载");
+                    setError("安装包架构不匹配，需要 " + primaryAbi() + " 版");
                     return;
                 }
-            }
-            if (!matchesEngine(part)) {
-                part.delete();
-                setError("安装包架构不匹配，需要 " + primaryAbi() + " 版");
-                return;
-            }
-            if (dest.exists()) dest.delete();
-            if (!part.renameTo(dest)) {
-                part.delete();
-                setError("保存安装包失败，请检查手机存储空间");
-                return;
-            }
-
-            synchronized (lock) {
-                state = "ready";
-                error = "";
-            }
-            if (!Engine.busy() && canInstall()) {
-                launchInstaller();
-            }
-        } catch (Exception e) {
-            if (part.exists()) part.delete();
-            if (cancelled) {
+                synchronized (lock) {
+                    if (cancelled) {
+                        part.delete();
+                        return;
+                    }
+                    if (!part.renameTo(dest)) {
+                        setError("保存安装包失败，请检查手机存储空间");
+                        return;
+                    }
+                    state = "ready";
+                    error = "";
+                }
+                if (!activity.isFinishing() && !activity.isDestroyed() && !Engine.busy() && canInstall()) {
+                    launchInstaller();
+                }
+            } catch (InterruptedException interrupted) {
                 resetIdle();
-            } else {
+            } catch (java.io.IOException e) {
+                android.util.Log.w("AppUpdater", "Download stopped: " + e.getClass().getSimpleName());
+                File part = new File(dest.getParentFile(), expectedSha + ".part");
+                String hint = part.length() > 0 ? "，再次点击可继续下载" : "，请稍后重试";
+                setError("下载失败" + hint);
+            } catch (Exception e) {
                 String msg = e.getMessage();
-                setError("下载失败" + (msg != null && !msg.isEmpty() ? "：" + msg : "，可改用浏览器下载"));
+                setError(msg == null || msg.isEmpty() ? "下载失败，请重试" : msg);
+            } finally {
+                synchronized (lock) {
+                    if (cancelled) resetIdle();
+                    worker = null;
+                    transfer = null;
+                }
             }
-        } finally {
-            if (conn != null) conn.disconnect();
-            synchronized (lock) { worker = null; }
         }
     }
 
     void cancelDownload() {
-        cancelled = true;
-        Thread t;
-        synchronized (lock) { t = worker; }
-        if (t != null) t.interrupt();
-        File part = new File(new File(activity.getCacheDir(), "update"), "update.apk.part");
-        if (part.exists()) part.delete();
-        resetIdle();
+        synchronized (lock) {
+            if (worker == null || !"downloading".equals(state)) return;
+            cancelled = true;
+            transfer.cancel();
+            worker.interrupt();
+        }
     }
 
     void installDownloaded() {
@@ -415,12 +374,6 @@ final class AppUpdater {
             speed = 0;
             error = msg != null ? msg : "未知错误";
         }
-    }
-
-    private static String toHex(byte[] bytes) {
-        StringBuilder sb = new StringBuilder(bytes.length * 2);
-        for (byte b : bytes) sb.append(String.format(Locale.ROOT, "%02x", b & 0xff));
-        return sb.toString();
     }
 
     Bridge bridge() {
