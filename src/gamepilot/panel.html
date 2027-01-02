@@ -484,7 +484,7 @@ dialog output { margin-right: auto; font-size: 13px; }
 /* 运行中：窗口四边一条转圈的光（不挡点击） */
 @property --gp-ang { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
 #runglow { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; opacity: 0; transition: opacity .5s; }
-html.is-running #runglow { opacity: 1; }
+html.is-running #runglow:not([hidden]) { opacity: 1; }
 #runglow::before, #runglow::after { content: ""; position: absolute; inset: 0; padding: 4px;
   background: conic-gradient(from var(--gp-ang),
     color-mix(in oklab, var(--neon-a) 22%, transparent) 0 52%,
@@ -493,7 +493,7 @@ html.is-running #runglow { opacity: 1; }
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; }
 #runglow::after { padding: 10px; filter: blur(12px); opacity: .7; }
 @media (prefers-reduced-motion: no-preference) {
-  html.is-running #runglow { animation: gp-spin 3.6s linear infinite; }
+  html.is-running #runglow:not([hidden]) { animation: gp-spin 3.6s linear infinite; }
 }
 @keyframes gp-spin { to { --gp-ang: 360deg; } }
 
@@ -1207,6 +1207,8 @@ dialog.sheet:not([open]) { display: none; }
         <section class="group" aria-labelledby="sg-look"><h3 id="sg-look">外观</h3>
           <div class="srow"><span class="t">主题</span>
             <span class="seg" id="scheme-seg" role="group" aria-label="主题"><button type="button" data-scheme="">跟随系统</button><button type="button" data-scheme="light">浅色</button><button type="button" data-scheme="dark">深色</button></span></div>
+          <label class="srow"><span class="t">运行时边缘光效</span>
+            <input type="checkbox" class="switch" id="runglow-on" checked></label>
         </section>
         <section class="group" aria-labelledby="sg-pv"><h3 id="sg-pv">实时画面</h3>
           <label class="srow"><span class="t">概览页显示实时画面</span>
@@ -2727,10 +2729,17 @@ function renderVer(st) {
   const v = av?.versionName ? `v${av.versionName}${av.versionCode ? `（${av.versionCode}）` : ""}` : st.app_version ? `v${st.app_version.split("@")[0]}` : "—";
   if ($("set-ver").textContent !== v) $("set-ver").textContent = v;
 }
+try { $("runglow").hidden = localStorage.getItem("gp-runglow") === "0"; } catch {}
+$("runglow-on").onchange = e => {
+  const on = e.target.checked;
+  $("runglow").hidden = !on;
+  try { localStorage.setItem("gp-runglow", on ? "1" : "0"); } catch {}
+};
 function renderSettings() {
   let scheme = "";
   try { scheme = localStorage.getItem("gp-scheme") || ""; } catch {}
   for (const b of $("scheme-seg").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.scheme === scheme);
+  $("runglow-on").checked = !$("runglow").hidden;
   $("pv-on").checked = PV.on;
   for (const b of $("pv-w").querySelectorAll("button")) b.setAttribute("aria-pressed", +b.dataset.v === PV.w);
   for (const b of $("pv-fps").querySelectorAll("button")) b.setAttribute("aria-pressed", +b.dataset.v === PV.fps);

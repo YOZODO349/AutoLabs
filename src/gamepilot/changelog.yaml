@@ -1,6 +1,11 @@
 # 应用（引擎 + 面板 + App 外壳）的更新公告：更新后第一次打开面板时弹出（daily.read_changelog）。
 # 最新的一版写在最上面；出新版本前先在这里加一条，version 和 APK 的 versionName 一致。
 # 写给玩家看：只写改了什么，不写做法；游戏包的改动写在各自 packs/<游戏>/changelog.yaml 里，不写这里。
+- version: "0.1.26"
+  date: "2027-01-02"
+  added:
+    - 在「设置 → 外观」里可以关闭任务运行时屏幕四周的光效。
+
 - version: "0.1.25"
   date: "2027-01-01"
   improved:
